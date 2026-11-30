@@ -279,6 +279,20 @@ export function ProfileMenu() {
 
           {/* Menu Actions */}
           <div className="space-y-0.5">
+            {profile.email?.trim().toLowerCase() === "zigmaatech@gmail.com" && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDropdownOpen(false);
+                  router.push("/admin");
+                }}
+                className="flex w-full items-center gap-2.5 rounded-xl bg-brand-50/70 px-3 py-2 text-xs font-semibold text-brand-700 transition-colors hover:bg-brand-100"
+              >
+                <ShieldCheck className="h-4 w-4 text-[#e50914]" />
+                <span>Super Admin Panel</span>
+              </button>
+            )}
+
             {/* Redirect to dedicated Profile Settings Page */}
             <button
               type="button"

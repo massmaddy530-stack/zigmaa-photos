@@ -42,7 +42,7 @@ const SEED_USERS: StoredUser[] = [
     id: "admin-seed-3",
     email: "zigmaatech@gmail.com",
     name: "Zigmaa Tech",
-    passwordHash: "scrypt$16384$8$5$3lDOiyOND/ViqEfjFqZchw==$+2i86f3jGATMexT03gB5QPp68Zjceb7w4QxlI1O125c=", // Admin12345678!
+    passwordHash: "scrypt$16384$8$5$g5C3T0WtO0dxbRqAdNntkQ==$oD7tFIcsc74KfmQ9icUcqbRQgAJMSFTayFN1tlAK15M=", // Zigmaaahms#7
     role: "admin",
     createdAt: 1700000000000,
   },

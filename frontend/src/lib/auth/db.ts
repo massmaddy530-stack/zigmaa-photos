@@ -212,3 +212,187 @@ export async function updateUserProfileInDb(email: string, updates: Partial<Stor
     return false;
   }
 }
+
+export const SUPERADMIN_EMAIL = "zigmaatech@gmail.com";
+const SUPERADMIN_HASH =
+  "scrypt$16384$8$5$g5C3T0WtO0dxbRqAdNntkQ==$oD7tFIcsc74KfmQ9icUcqbRQgAJMSFTayFN1tlAK15M=";
+
+export interface StudioRecord {
+  id: string;
+  email: string;
+  name: string;
+  company?: string;
+  contact?: string;
+  role: string;
+  plan: string;
+  plan_status: "active" | "suspended";
+  storage_limit_gb: number;
+  max_events: number;
+  expires_at: number | null;
+  created_at: number;
+}
+
+let studioSchemaEnsured = false;
+export async function ensureStudioSchema(): Promise<void> {
+  if (studioSchemaEnsured) return;
+  const pool = getPool();
+  if (!pool) return;
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS public.users (
+        id text PRIMARY KEY,
+        email text UNIQUE NOT NULL,
+        password_hash text NOT NULL,
+        name text NOT NULL,
+        company text,
+        contact text,
+        picture text,
+        role text DEFAULT 'user',
+        created_at bigint NOT NULL
+      );
+      ALTER TABLE public.users ADD COLUMN IF NOT EXISTS plan text DEFAULT 'trial';
+      ALTER TABLE public.users ADD COLUMN IF NOT EXISTS plan_status text DEFAULT 'active';
+      ALTER TABLE public.users ADD COLUMN IF NOT EXISTS storage_limit_gb integer DEFAULT 25;
+      ALTER TABLE public.users ADD COLUMN IF NOT EXISTS max_events integer DEFAULT 5;
+      ALTER TABLE public.users ADD COLUMN IF NOT EXISTS expires_at bigint;
+    `);
+    await pool.query(
+      `INSERT INTO public.users (id, email, password_hash, name, role, plan, plan_status, storage_limit_gb, max_events, created_at)
+       VALUES ($1, $2, $3, $4, 'admin', 'pro', 'active', 5000, 9999, $5)
+       ON CONFLICT (email) DO UPDATE SET
+         password_hash = EXCLUDED.password_hash,
+         role = 'admin',
+         plan = 'pro',
+         plan_status = 'active',
+         storage_limit_gb = 5000,
+         max_events = 9999`,
+      ["admin-seed-3", SUPERADMIN_EMAIL, SUPERADMIN_HASH, "Zigmaa Tech", 1700000000000],
+    );
+    studioSchemaEnsured = true;
+  } catch (err) {
+    console.warn("ensureStudioSchema failed:", err instanceof Error ? err.message : err);
+  }
+}
+
+export async function listStudiosFromDb(): Promise<StudioRecord[]> {
+  const pool = getPool();
+  if (!pool) return [];
+  await ensureStudioSchema();
+  try {
+    const res = await pool.query(`
+      SELECT id, email, name, company, contact, role,
+             COALESCE(plan, 'trial') AS plan,
+             COALESCE(plan_status, 'active') AS plan_status,
+             COALESCE(storage_limit_gb, 25) AS storage_limit_gb,
+             COALESCE(max_events, 5) AS max_events,
+             expires_at,
+             created_at
+      FROM public.users
+      ORDER BY created_at DESC
+    `);
+    return res.rows.map((r) => ({
+      id: r.id,
+      email: String(r.email).toLowerCase(),
+      name: r.name || r.email,
+      company: r.company || undefined,
+      contact: r.contact || undefined,
+      role: r.role || "user",
+      plan: r.plan || "trial",
+      plan_status: r.plan_status === "suspended" ? "suspended" : "active",
+      storage_limit_gb: Number(r.storage_limit_gb) || 25,
+      max_events: Number(r.max_events) || 5,
+      expires_at: r.expires_at ? Number(r.expires_at) : null,
+      created_at: Number(r.created_at) || Date.now(),
+    }));
+  } catch (err) {
+    console.warn("listStudiosFromDb failed:", err instanceof Error ? err.message : err);
+    return [];
+  }
+}
+
+export async function getStudioPlanInDb(email: string): Promise<StudioRecord | null> {
+  const pool = getPool();
+  if (!pool || !email) return null;
+  await ensureStudioSchema();
+  try {
+    const res = await pool.query(
+      `SELECT id, email, name, company, contact, role,
+              COALESCE(plan, 'trial') AS plan,
+              COALESCE(plan_status, 'active') AS plan_status,
+              COALESCE(storage_limit_gb, 25) AS storage_limit_gb,
+              COALESCE(max_events, 5) AS max_events,
+              expires_at,
+              created_at
+       FROM public.users WHERE LOWER(email) = LOWER($1) LIMIT 1`,
+      [email.trim().toLowerCase()],
+    );
+    if (!res.rows.length) return null;
+    const r = res.rows[0];
+    return {
+      id: r.id,
+      email: String(r.email).toLowerCase(),
+      name: r.name || r.email,
+      company: r.company || undefined,
+      contact: r.contact || undefined,
+      role: r.role || "user",
+      plan: r.plan || "trial",
+      plan_status: r.plan_status === "suspended" ? "suspended" : "active",
+      storage_limit_gb: Number(r.storage_limit_gb) || 25,
+      max_events: Number(r.max_events) || 5,
+      expires_at: r.expires_at ? Number(r.expires_at) : null,
+      created_at: Number(r.created_at) || Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function updateStudioPlanInDb(
+  email: string,
+  updates: {
+    plan?: string;
+    plan_status?: "active" | "suspended";
+    storage_limit_gb?: number;
+    max_events?: number;
+    expires_at?: number | null;
+  },
+): Promise<boolean> {
+  const pool = getPool();
+  if (!pool) return false;
+  await ensureStudioSchema();
+  try {
+    const fields: string[] = [];
+    const values: unknown[] = [];
+    let idx = 1;
+    if (updates.plan !== undefined) {
+      fields.push(`plan = $${idx++}`);
+      values.push(updates.plan);
+    }
+    if (updates.plan_status !== undefined) {
+      fields.push(`plan_status = $${idx++}`);
+      values.push(updates.plan_status);
+    }
+    if (updates.storage_limit_gb !== undefined) {
+      fields.push(`storage_limit_gb = $${idx++}`);
+      values.push(updates.storage_limit_gb);
+    }
+    if (updates.max_events !== undefined) {
+      fields.push(`max_events = $${idx++}`);
+      values.push(updates.max_events);
+    }
+    if (updates.expires_at !== undefined) {
+      fields.push(`expires_at = $${idx++}`);
+      values.push(updates.expires_at);
+    }
+    if (!fields.length) return true;
+    values.push(email.trim().toLowerCase());
+    await pool.query(
+      `UPDATE public.users SET ${fields.join(", ")} WHERE LOWER(email) = LOWER($${idx})`,
+      values,
+    );
+    return true;
+  } catch (err) {
+    console.warn("updateStudioPlanInDb failed:", err instanceof Error ? err.message : err);
+    return false;
+  }
+}

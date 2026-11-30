@@ -1,6 +1,7 @@
 // Same-origin proxy for admin API calls. The browser's signed session cookie is verified here, then the admin API
 // key from the server environment is attached, so the key never reaches the browser in any form.
 import { NextRequest, NextResponse } from "next/server";
+import { getStudioPlanInDb, SUPERADMIN_EMAIL } from "@/lib/auth/db";
 import { hasCsrfHeader } from "@/lib/auth/request";
 import { verifyMiddlewareSession, verifySessionToken } from "@/lib/auth/session";
 import { getUserEventIds, getUserPhotoTimeline, recordUserEvent, removeUserEvent } from "@/lib/auth/user-events";
@@ -85,6 +86,17 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   }
   if (userEmail) {
     headers.set("x-user-email", userEmail);
+    if (req.method === "POST" && userEmail !== SUPERADMIN_EMAIL) {
+      const studio = await getStudioPlanInDb(userEmail);
+      if (studio) {
+        if (studio.plan_status === "suspended") {
+          return errorJson(403, "account_suspended", "Your studio account is suspended. Please contact Zigmaa Moments support.");
+        }
+        if (studio.expires_at && studio.expires_at < Date.now()) {
+          return errorJson(403, "plan_expired", "Your subscription has expired. Please renew to create events or upload photos.");
+        }
+      }
+    }
   }
 
   const contentLength = req.headers.get("content-length");

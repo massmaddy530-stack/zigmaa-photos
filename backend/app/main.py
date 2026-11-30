@@ -15,7 +15,7 @@ from sqlalchemy import text
 from starlette.concurrency import run_in_threadpool
 
 from app import __version__
-from app.api import events, match, photos, selections
+from app.api import events, match, photos, selections, superadmin
 from app.core.config import get_settings
 from app.core.errors import error_body, install_error_handlers
 from app.core.logging import configure_logging
@@ -288,6 +288,7 @@ def create_app() -> FastAPI:
     app.include_router(match.match_selfie_router)
     app.include_router(selections.admin_router)
     app.include_router(selections.public_router)
+    app.include_router(superadmin.router)
 
     @app.get("/", tags=["health"])
     async def root_health() -> dict[str, str]:
