@@ -97,7 +97,13 @@ export async function POST(req: NextRequest) {
     provider: "password",
   };
 
-  const res = NextResponse.json({ ok: true, user: profile }, { headers: { "Cache-Control": "no-store" } });
+  const redirectTo =
+    profile.email.trim().toLowerCase() === "zigmaatech@gmail.com" ? "/admin" : undefined;
+
+  const res = NextResponse.json(
+    { ok: true, user: profile, redirectTo },
+    { headers: { "Cache-Control": "no-store" } },
+  );
   res.cookies.delete(LEGACY_SESSION_COOKIE);
   res.cookies.set(SESSION_COOKIE, await createSessionToken(config, SESSION_MAX_AGE_S), {
     httpOnly: true,

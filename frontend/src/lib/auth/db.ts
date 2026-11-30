@@ -53,6 +53,7 @@ export async function queryUsersFromDb(): Promise<StoredUser[] | null> {
   const pool = getPool();
   if (!pool) return null;
 
+  await ensureStudioSchema();
   try {
     const res = await pool.query(
       `SELECT id, email, password_hash, name, company, contact, picture, role, created_at 
@@ -79,6 +80,7 @@ export async function findUserInDb(email: string): Promise<StoredUser | null> {
   const pool = getPool();
   if (!pool) return null;
 
+  await ensureStudioSchema();
   try {
     const norm = email.trim().toLowerCase();
     const res = await pool.query(

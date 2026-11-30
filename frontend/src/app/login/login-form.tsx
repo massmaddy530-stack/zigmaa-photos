@@ -141,7 +141,7 @@ export function LoginForm() {
         } catch {}
       }
       setPassword("");
-      window.location.href = next;
+      window.location.href = data?.redirectTo || next;
     } catch (err) {
       setPassword("");
       setError(err instanceof ApiError ? errorMessage(err) : "Could not reach the server.");

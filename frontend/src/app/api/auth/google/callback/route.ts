@@ -79,7 +79,8 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  const next = escapeHtml(safeNextPath(tx.next));
+  const isSuperAdmin = verifiedUser.email.trim().toLowerCase() === "zigmaatech@gmail.com";
+  const next = isSuperAdmin ? "/admin" : escapeHtml(safeNextPath(tx.next));
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex">`
     + `<meta http-equiv="refresh" content="0;url=${next}">`
     + `<title>Signing in · Zigmaa Moments</title>`
