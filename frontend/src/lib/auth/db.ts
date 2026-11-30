@@ -398,3 +398,122 @@ export async function updateStudioPlanInDb(
     return false;
   }
 }
+
+export async function deleteStudioFromDb(email: string): Promise<boolean> {
+  const pool = getPool();
+  if (!pool) return false;
+  const norm = email.trim().toLowerCase();
+  if (norm === SUPERADMIN_EMAIL) return false;
+  try {
+    await pool.query(`DELETE FROM public.users WHERE LOWER(email) = LOWER($1)`, [norm]);
+    return true;
+  } catch (err) {
+    console.warn("deleteStudioFromDb failed:", err instanceof Error ? err.message : err);
+    return false;
+  }
+}
+
+export interface PlatformPlan {
+  id: string;
+  name: string;
+  price_inr: number;
+  billing_cycle: string;
+  storage_limit_gb: number;
+  max_events: number;
+  validity_days: number;
+}
+
+const DEFAULT_PLANS: PlatformPlan[] = [
+  { id: "trial", name: "Free Trial", price_inr: 0, billing_cycle: "14 days", storage_limit_gb: 10, max_events: 2, validity_days: 14 },
+  { id: "per_event", name: "Pay-Per-Event", price_inr: 499, billing_cycle: "per event", storage_limit_gb: 25, max_events: 1, validity_days: 60 },
+  { id: "starter", name: "Starter Studio", price_inr: 999, billing_cycle: "monthly", storage_limit_gb: 50, max_events: 5, validity_days: 30 },
+  { id: "pro", name: "Pro Studio", price_inr: 2499, billing_cycle: "monthly", storage_limit_gb: 250, max_events: 999, validity_days: 30 },
+  { id: "agency", name: "Agency / Team", price_inr: 4999, billing_cycle: "monthly", storage_limit_gb: 1000, max_events: 9999, validity_days: 30 },
+];
+
+let plansSchemaEnsured = false;
+async function ensurePlansSchema(): Promise<void> {
+  if (plansSchemaEnsured) return;
+  const pool = getPool();
+  if (!pool) return;
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS public.platform_plans (
+        id text PRIMARY KEY,
+        name text NOT NULL,
+        price_inr integer NOT NULL DEFAULT 0,
+        billing_cycle text NOT NULL DEFAULT 'monthly',
+        storage_limit_gb integer NOT NULL DEFAULT 50,
+        max_events integer NOT NULL DEFAULT 5,
+        validity_days integer NOT NULL DEFAULT 30
+      )
+    `);
+    for (const p of DEFAULT_PLANS) {
+      await pool.query(
+        `INSERT INTO public.platform_plans (id, name, price_inr, billing_cycle, storage_limit_gb, max_events, validity_days)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (id) DO NOTHING`,
+        [p.id, p.name, p.price_inr, p.billing_cycle, p.storage_limit_gb, p.max_events, p.validity_days],
+      );
+    }
+    plansSchemaEnsured = true;
+  } catch (err) {
+    console.warn("ensurePlansSchema failed:", err instanceof Error ? err.message : err);
+  }
+}
+
+export async function listPlansFromDb(): Promise<PlatformPlan[]> {
+  const pool = getPool();
+  if (!pool) return DEFAULT_PLANS;
+  await ensurePlansSchema();
+  try {
+    const res = await pool.query(
+      `SELECT id, name, price_inr, billing_cycle, storage_limit_gb, max_events, validity_days
+       FROM public.platform_plans ORDER BY price_inr ASC`,
+    );
+    if (!res.rows.length) return DEFAULT_PLANS;
+    return res.rows.map((r) => ({
+      id: String(r.id),
+      name: String(r.name),
+      price_inr: Number(r.price_inr) || 0,
+      billing_cycle: String(r.billing_cycle || "monthly"),
+      storage_limit_gb: Number(r.storage_limit_gb) || 50,
+      max_events: Number(r.max_events) || 5,
+      validity_days: Number(r.validity_days) || 30,
+    }));
+  } catch {
+    return DEFAULT_PLANS;
+  }
+}
+
+export async function updatePlanInDb(plan: PlatformPlan): Promise<boolean> {
+  const pool = getPool();
+  if (!pool) return false;
+  await ensurePlansSchema();
+  try {
+    await pool.query(
+      `INSERT INTO public.platform_plans (id, name, price_inr, billing_cycle, storage_limit_gb, max_events, validity_days)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (id) DO UPDATE SET
+         name = EXCLUDED.name,
+         price_inr = EXCLUDED.price_inr,
+         billing_cycle = EXCLUDED.billing_cycle,
+         storage_limit_gb = EXCLUDED.storage_limit_gb,
+         max_events = EXCLUDED.max_events,
+         validity_days = EXCLUDED.validity_days`,
+      [
+        plan.id,
+        plan.name,
+        Math.max(0, Math.round(plan.price_inr)),
+        plan.billing_cycle,
+        Math.max(1, Math.round(plan.storage_limit_gb)),
+        Math.max(1, Math.round(plan.max_events)),
+        Math.max(1, Math.round(plan.validity_days)),
+      ],
+    );
+    return true;
+  } catch (err) {
+    console.warn("updatePlanInDb failed:", err instanceof Error ? err.message : err);
+    return false;
+  }
+}

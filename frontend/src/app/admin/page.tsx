@@ -3,18 +3,20 @@
 import * as React from "react";
 import Link from "next/link";
 import {
-  Activity,
   Building2,
   CalendarDays,
-  CheckCircle2,
   ChevronLeft,
   Clock,
+  CreditCard,
   HardDrive,
   Images,
+  IndianRupee,
   RefreshCw,
-  Server,
+  Save,
+  Search,
   ShieldAlert,
   ShieldCheck,
+  Sliders,
   Sparkles,
   Trash2,
   Users,
@@ -22,7 +24,7 @@ import {
 
 import { AppShell, PageHeader } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
-import { Card, CardHeader, Select, Skeleton } from "@/components/ui/primitives";
+import { Card, CardHeader, Field, Input, Select, Skeleton } from "@/components/ui/primitives";
 import { Alert, EmptyState } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { CSRF_HEADER, errorMessage } from "@/lib/api";
@@ -58,8 +60,25 @@ interface AdminEventRow {
   storage_bytes: number;
 }
 
+interface PlatformPlan {
+  id: string;
+  name: string;
+  price_inr: number;
+  billing_cycle: string;
+  storage_limit_gb: number;
+  max_events: number;
+  validity_days: number;
+}
+
 interface SuperAdminPayload {
+  backendOk: boolean;
   studios: StudioRow[];
+  plans: PlatformPlan[];
+  revenue: {
+    activePaidCount: number;
+    estimatedMrrInr: number;
+    expiringSoonCount: number;
+  };
   totals: {
     events: number;
     photos: number;
@@ -67,18 +86,6 @@ interface SuperAdminPayload {
     storage_bytes: number;
   };
   events: AdminEventRow[];
-  server: {
-    disk_total_gb: number;
-    disk_used_gb: number;
-    disk_percent: number;
-    mem_total_gb: number;
-    mem_used_gb: number;
-    mem_percent: number;
-  } | null;
-  health: {
-    status: string;
-    checks: Record<string, string>;
-  } | null;
 }
 
 function formatGb(bytes: number): string {
@@ -90,17 +97,9 @@ function formatGb(bytes: number): string {
 
 function estimateR2CostInr(bytes: number): number {
   const gb = bytes / (1024 ** 3);
-  const billableGb = Math.max(0, gb - 10); // 10 GB free tier
+  const billableGb = Math.max(0, gb - 10);
   return Math.round(billableGb * 1.3);
 }
-
-const PLAN_LABELS: Record<string, string> = {
-  trial: "Free Trial (10 GB / 2 Events)",
-  per_event: "Pay-Per-Event ₹499 (25 GB)",
-  starter: "Starter ₹999/mo (50 GB / 5 Events)",
-  pro: "Pro Studio ₹2,499/mo (250 GB)",
-  agency: "Agency ₹4,999/mo (1 TB)",
-};
 
 export default function SuperAdminPage() {
   const toast = useToast();
@@ -108,9 +107,19 @@ export default function SuperAdminPage() {
   const [loading, setLoading] = React.useState(true);
   const [forbidden, setForbidden] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const [tab, setTab] = React.useState<"studios" | "events" | "server">("studios");
+  const [tab, setTab] = React.useState<"studios" | "events" | "plans">("studios");
   const [busyKey, setBusyKey] = React.useState<string | null>(null);
   const [cleaning, setCleaning] = React.useState(false);
+  const [studioQuery, setStudioQuery] = React.useState("");
+  const [eventQuery, setEventQuery] = React.useState("");
+
+  // Custom limits editor
+  const [editingStudio, setEditingStudio] = React.useState<StudioRow | null>(null);
+  const [customStorageGb, setCustomStorageGb] = React.useState(50);
+  const [customMaxEvents, setCustomMaxEvents] = React.useState(5);
+
+  // Editable plans state
+  const [planDrafts, setPlanDrafts] = React.useState<PlatformPlan[]>([]);
 
   const loadData = React.useCallback(async () => {
     setLoading(true);
@@ -127,6 +136,7 @@ export default function SuperAdminPage() {
       }
       const json = (await res.json()) as SuperAdminPayload;
       setData(json);
+      setPlanDrafts(json.plans || []);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -155,9 +165,33 @@ export default function SuperAdminPage() {
         throw new Error(err.error || "Update failed");
       }
       toast.success(successMsg);
+      setEditingStudio(null);
       await loadData();
     } catch (err) {
       toast.error("Action failed", errorMessage(err));
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const deleteStudio = async (studio: StudioRow) => {
+    if (!confirm(`Delete studio account "${studio.name}" (${studio.email}) from Zigmaa Moments?`)) {
+      return;
+    }
+    setBusyKey(studio.email);
+    try {
+      const res = await fetch(
+        `/api/superadmin?studioEmail=${encodeURIComponent(studio.email)}`,
+        { method: "DELETE", headers: { ...CSRF_HEADER } },
+      );
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || "Delete failed");
+      }
+      toast.success(`Deleted ${studio.email}`);
+      await loadData();
+    } catch (err) {
+      toast.error("Delete failed", errorMessage(err));
     } finally {
       setBusyKey(null);
     }
@@ -200,6 +234,59 @@ export default function SuperAdminPage() {
     }
   };
 
+  const savePlan = async (plan: PlatformPlan) => {
+    setBusyKey(plan.id);
+    try {
+      const res = await fetch("/api/superadmin", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", ...CSRF_HEADER },
+        body: JSON.stringify(plan),
+      });
+      if (!res.ok) throw new Error("Could not save plan");
+      toast.success(`Saved "${plan.name}" plan`);
+      await loadData();
+    } catch (err) {
+      toast.error("Save failed", errorMessage(err));
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const filteredStudios = React.useMemo(() => {
+    if (!data) return [];
+    const q = studioQuery.trim().toLowerCase();
+    if (!q) return data.studios;
+    return data.studios.filter(
+      (s) =>
+        s.name.toLowerCase().includes(q) ||
+        s.email.toLowerCase().includes(q) ||
+        s.plan.toLowerCase().includes(q),
+    );
+  }, [data, studioQuery]);
+
+  const filteredEvents = React.useMemo(() => {
+    if (!data) return [];
+    const q = eventQuery.trim().toLowerCase();
+    if (!q) return data.events;
+    return data.events.filter(
+      (e) =>
+        e.name.toLowerCase().includes(q) ||
+        e.owner_email.toLowerCase().includes(q) ||
+        e.slug.toLowerCase().includes(q),
+    );
+  }, [data, eventQuery]);
+
+  const now = Date.now();
+  const activeStudiosCount = data
+    ? data.studios.filter((s) => s.plan_status === "active" && (!s.expires_at || s.expires_at >= now)).length
+    : 0;
+  const trialStudiosCount = data
+    ? data.studios.filter((s) => s.plan === "trial").length
+    : 0;
+  const expiredOrSuspendedCount = data
+    ? data.studios.filter((s) => s.plan_status === "suspended" || (s.expires_at && s.expires_at < now)).length
+    : 0;
+
   return (
     <AppShell>
       {forbidden ? (
@@ -224,7 +311,7 @@ export default function SuperAdminPage() {
               </Link>
             }
             title="Zigmaa Moments — Super Admin"
-            description="Manage studio subscriptions, platform R2 storage, events cleanup, and KVM 2 server health."
+            description="Manage studios, subscriptions, R2 storage cleanup, and pricing plans."
             actions={
               <Button
                 variant="outline"
@@ -238,6 +325,13 @@ export default function SuperAdminPage() {
             }
           />
 
+          {data && !data.backendOk && (
+            <Alert tone="warning" title="Backend needs restart">
+              Restart <code>zigmaa-backend</code> on KVM 2 (`systemctl restart zigmaa-backend`) so
+              platform events and R2 storage totals load live.
+            </Alert>
+          )}
+
           {error && <Alert tone="error">{error}</Alert>}
 
           {loading && !data ? (
@@ -248,19 +342,19 @@ export default function SuperAdminPage() {
             </div>
           ) : data ? (
             <>
-              {/* Overview Stats */}
+              {/* 1. Platform Overview (4 Cards) */}
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <Card className="p-5">
                   <div className="flex items-center justify-between text-xs font-medium text-muted">
-                    <span>Registered Studios</span>
+                    <span>Total Studios</span>
                     <Users className="h-4 w-4 text-brand-600" />
                   </div>
                   <div className="mt-2 text-2xl font-bold text-ink">
                     {formatNumber(data.studios.length)}
                   </div>
                   <div className="mt-1 text-xs text-muted">
-                    {data.studios.filter((s) => s.plan_status === "active").length} active ·{" "}
-                    {data.studios.filter((s) => s.plan_status === "suspended").length} suspended
+                    {activeStudiosCount} active · {trialStudiosCount} trial · {expiredOrSuspendedCount}{" "}
+                    expired/blocked
                   </div>
                 </Card>
 
@@ -279,7 +373,7 @@ export default function SuperAdminPage() {
 
                 <Card className="p-5">
                   <div className="flex items-center justify-between text-xs font-medium text-muted">
-                    <span>Cloudflare R2 Storage</span>
+                    <span>Total R2 Storage Used</span>
                     <HardDrive className="h-4 w-4 text-emerald-600" />
                   </div>
                   <div className="mt-2 text-2xl font-bold text-ink">
@@ -292,21 +386,20 @@ export default function SuperAdminPage() {
 
                 <Card className="p-5">
                   <div className="flex items-center justify-between text-xs font-medium text-muted">
-                    <span>KVM 2 Server</span>
-                    <Server className="h-4 w-4 text-amber-600" />
+                    <span>Revenue & Renewals</span>
+                    <IndianRupee className="h-4 w-4 text-amber-600" />
                   </div>
                   <div className="mt-2 text-2xl font-bold text-ink">
-                    {data.health?.status === "ok" ? "Healthy" : data.health?.status || "Online"}
+                    ₹{formatNumber(data.revenue.estimatedMrrInr)}/mo
                   </div>
                   <div className="mt-1 text-xs text-muted">
-                    {data.server
-                      ? `RAM ${data.server.mem_percent}% · Disk ${data.server.disk_percent}%`
-                      : "Server metrics ready"}
+                    {data.revenue.activePaidCount} paid · {data.revenue.expiringSoonCount} expiring
+                    soon
                   </div>
                 </Card>
               </div>
 
-              {/* Tabs */}
+              {/* Navigation Tabs (Studios, Events Cleanup, Plans & Billing) */}
               <div className="flex flex-wrap gap-2 border-b border-line pb-3">
                 <Button
                   size="sm"
@@ -314,7 +407,7 @@ export default function SuperAdminPage() {
                   onClick={() => setTab("studios")}
                   icon={<Building2 className="h-4 w-4" />}
                 >
-                  Studios & Plans ({data.studios.length})
+                  Studios & Users ({data.studios.length})
                 </Button>
                 <Button
                   size="sm"
@@ -326,34 +419,45 @@ export default function SuperAdminPage() {
                 </Button>
                 <Button
                   size="sm"
-                  variant={tab === "server" ? "primary" : "outline"}
-                  onClick={() => setTab("server")}
-                  icon={<Activity className="h-4 w-4" />}
+                  variant={tab === "plans" ? "primary" : "outline"}
+                  onClick={() => setTab("plans")}
+                  icon={<CreditCard className="h-4 w-4" />}
                 >
-                  Server Health
+                  Plans & Billing
                 </Button>
               </div>
 
-              {/* Tab 1: Studios & Plans */}
+              {/* 2. Studios / Users Management */}
               {tab === "studios" && (
-                <div className="space-y-3">
-                  {data.studios.length === 0 ? (
+                <div className="space-y-4">
+                  <div className="relative max-w-sm">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+                    <Input
+                      type="search"
+                      placeholder="Search studio name, email, or plan"
+                      value={studioQuery}
+                      onChange={(e) => setStudioQuery(e.target.value)}
+                      className="pl-9 text-xs"
+                    />
+                  </div>
+
+                  {filteredStudios.length === 0 ? (
                     <Card>
                       <EmptyState
                         icon={<Users className="h-6 w-6 text-muted" />}
-                        title="No studios yet"
+                        title="No studios found"
                         description="Signed-up studio accounts will appear here."
                       />
                     </Card>
                   ) : (
-                    data.studios.map((s) => {
+                    filteredStudios.map((s) => {
                       const isOwner = s.email === "zigmaatech@gmail.com";
                       const isBusy = busyKey === s.email;
                       const expired = s.expires_at ? s.expires_at < Date.now() : false;
                       return (
                         <Card key={s.email} className="p-4 sm:p-5">
-                          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                            <div className="min-w-0 space-y-1">
+                          <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+                            <div className="min-w-0 space-y-1.5">
                               <div className="flex flex-wrap items-center gap-2">
                                 <span className="font-semibold text-ink">{s.name}</span>
                                 <span className="text-xs text-muted">({s.email})</span>
@@ -373,13 +477,16 @@ export default function SuperAdminPage() {
                                   )}
                                 >
                                   {s.plan_status === "suspended"
-                                    ? "Suspended"
+                                    ? "Blocked"
                                     : expired
                                     ? "Expired"
                                     : "Active"}
                                 </span>
                               </div>
                               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
+                                <span>
+                                  Plan: <strong className="uppercase text-ink">{s.plan}</strong>
+                                </span>
                                 <span>
                                   Events: <strong className="text-ink">{s.events_count}</strong> /{" "}
                                   {s.max_events}
@@ -413,11 +520,11 @@ export default function SuperAdminPage() {
                                       `Updated ${s.email} to ${e.target.value}`,
                                     )
                                   }
-                                  className="h-9 w-56 text-xs"
+                                  className="h-9 w-48 text-xs"
                                 >
-                                  {Object.entries(PLAN_LABELS).map(([k, label]) => (
-                                    <option key={k} value={k}>
-                                      {label}
+                                  {data.plans.map((p) => (
+                                    <option key={p.id} value={p.id}>
+                                      {p.name} (₹{p.price_inr})
                                     </option>
                                   ))}
                                 </Select>
@@ -434,7 +541,22 @@ export default function SuperAdminPage() {
                                     )
                                   }
                                 >
-                                  +30 Days
+                                  +30d
+                                </Button>
+
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    void updateStudio(
+                                      s.email,
+                                      { extendDays: 90, currentExpiresAt: s.expires_at },
+                                      `Extended ${s.email} by 90 days`,
+                                    )
+                                  }
+                                >
+                                  +90d
                                 </Button>
 
                                 <Button
@@ -445,11 +567,25 @@ export default function SuperAdminPage() {
                                     void updateStudio(
                                       s.email,
                                       { extendDays: 365, currentExpiresAt: s.expires_at },
-                                      `Extended ${s.email} by 1 Year`,
+                                      `Extended ${s.email} by 1 year`,
                                     )
                                   }
                                 >
-                                  +1 Year
+                                  +1y
+                                </Button>
+
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={isBusy}
+                                  onClick={() => {
+                                    setEditingStudio(s);
+                                    setCustomStorageGb(s.storage_limit_gb);
+                                    setCustomMaxEvents(s.max_events);
+                                  }}
+                                  icon={<Sliders className="h-3.5 w-3.5" />}
+                                >
+                                  Limits
                                 </Button>
 
                                 <Button
@@ -465,7 +601,7 @@ export default function SuperAdminPage() {
                                       },
                                       s.plan_status === "suspended"
                                         ? `Activated ${s.email}`
-                                        : `Suspended ${s.email}`,
+                                        : `Blocked ${s.email}`,
                                     )
                                   }
                                   icon={
@@ -476,7 +612,17 @@ export default function SuperAdminPage() {
                                     )
                                   }
                                 >
-                                  {s.plan_status === "suspended" ? "Activate" : "Suspend"}
+                                  {s.plan_status === "suspended" ? "Activate" : "Block"}
+                                </Button>
+
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={isBusy}
+                                  onClick={() => void deleteStudio(s)}
+                                  aria-label={`Delete ${s.email}`}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5 text-rose-600" />
                                 </Button>
                               </div>
                             )}
@@ -488,13 +634,20 @@ export default function SuperAdminPage() {
                 </div>
               )}
 
-              {/* Tab 2: All Events & Cleanup */}
+              {/* 3. All Events & Storage Cleanup */}
               {tab === "events" && (
                 <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <p className="text-xs text-muted">
-                      Delete old or expired events to keep Cloudflare R2 storage costs low.
-                    </p>
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="relative max-w-sm flex-1">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+                      <Input
+                        type="search"
+                        placeholder="Search event name or studio email"
+                        value={eventQuery}
+                        onChange={(e) => setEventQuery(e.target.value)}
+                        className="pl-9 text-xs"
+                      />
+                    </div>
                     <Button
                       size="sm"
                       variant="outline"
@@ -506,32 +659,134 @@ export default function SuperAdminPage() {
                     </Button>
                   </div>
 
-                  <div className="space-y-2.5">
-                    {data.events.map((ev) => (
-                      <Card key={ev.id} className="p-4">
-                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-semibold text-ink">{ev.name}</span>
-                              <span className="rounded bg-canvas px-2 py-0.5 font-mono text-[11px] text-muted">
-                                {ev.slug}
-                              </span>
+                  {filteredEvents.length === 0 ? (
+                    <Card>
+                      <EmptyState
+                        icon={<CalendarDays className="h-6 w-6 text-muted" />}
+                        title="No events found"
+                        description="Studio events will appear here."
+                      />
+                    </Card>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {filteredEvents.map((ev) => (
+                        <Card key={ev.id} className="p-4">
+                          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-semibold text-ink">{ev.name}</span>
+                                <span className="rounded bg-canvas px-2 py-0.5 font-mono text-[11px] text-muted">
+                                  {ev.slug}
+                                </span>
+                              </div>
+                              <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+                                <span>Studio: {ev.owner_email}</span>
+                                <span>Photos: {ev.photo_count}</span>
+                                <span>Storage: {formatGb(ev.storage_bytes)}</span>
+                                {ev.created_at && <span>Created: {formatDate(ev.created_at)}</span>}
+                                {ev.guest_link_expires_at && (
+                                  <span>Expires: {formatDate(ev.guest_link_expires_at)}</span>
+                                )}
+                              </div>
                             </div>
-                            <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
-                              <span>Owner: {ev.owner_email}</span>
-                              <span>Photos: {ev.photo_count}</span>
-                              <span>Size: {formatGb(ev.storage_bytes)}</span>
-                              {ev.created_at && <span>Created: {formatDate(ev.created_at)}</span>}
-                            </div>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              loading={busyKey === ev.id}
+                              onClick={() => void deleteEvent(ev)}
+                              icon={<Trash2 className="h-3.5 w-3.5 text-rose-600" />}
+                            >
+                              Delete
+                            </Button>
                           </div>
+                        </Card>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* 4. Plans & Billing */}
+              {tab === "plans" && (
+                <div className="space-y-4">
+                  <Alert tone="info" title="Plans & Billing (UPI / Razorpay Ready)">
+                    Edit plan prices and storage/event limits below. Currently, collect payment via
+                    UPI/GPay and activate studios in 1 click under <strong>Studios & Users</strong>{" "}
+                    (Razorpay auto-checkout can be plugged in next).
+                  </Alert>
+
+                  <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                    {planDrafts.map((plan, idx) => (
+                      <Card key={plan.id}>
+                        <CardHeader
+                          title={plan.name}
+                          description={`Plan ID: ${plan.id} · ${plan.billing_cycle}`}
+                        />
+                        <div className="space-y-3 p-5">
+                          <Field label="Price (₹ INR)" htmlFor={`plan-price-${plan.id}`}>
+                            <Input
+                              id={`plan-price-${plan.id}`}
+                              type="number"
+                              value={plan.price_inr}
+                              onChange={(e) => {
+                                const v = Number(e.target.value) || 0;
+                                setPlanDrafts((prev) =>
+                                  prev.map((p, i) => (i === idx ? { ...p, price_inr: v } : p)),
+                                );
+                              }}
+                            />
+                          </Field>
+                          <div className="grid grid-cols-2 gap-3">
+                            <Field label="Storage (GB)" htmlFor={`plan-gb-${plan.id}`}>
+                              <Input
+                                id={`plan-gb-${plan.id}`}
+                                type="number"
+                                value={plan.storage_limit_gb}
+                                onChange={(e) => {
+                                  const v = Number(e.target.value) || 1;
+                                  setPlanDrafts((prev) =>
+                                    prev.map((p, i) =>
+                                      i === idx ? { ...p, storage_limit_gb: v } : p,
+                                    ),
+                                  );
+                                }}
+                              />
+                            </Field>
+                            <Field label="Max Events" htmlFor={`plan-ev-${plan.id}`}>
+                              <Input
+                                id={`plan-ev-${plan.id}`}
+                                type="number"
+                                value={plan.max_events}
+                                onChange={(e) => {
+                                  const v = Number(e.target.value) || 1;
+                                  setPlanDrafts((prev) =>
+                                    prev.map((p, i) => (i === idx ? { ...p, max_events: v } : p)),
+                                  );
+                                }}
+                              />
+                            </Field>
+                          </div>
+                          <Field label="Default Validity (Days)" htmlFor={`plan-days-${plan.id}`}>
+                            <Input
+                              id={`plan-days-${plan.id}`}
+                              type="number"
+                              value={plan.validity_days}
+                              onChange={(e) => {
+                                const v = Number(e.target.value) || 1;
+                                setPlanDrafts((prev) =>
+                                  prev.map((p, i) => (i === idx ? { ...p, validity_days: v } : p)),
+                                );
+                              }}
+                            />
+                          </Field>
                           <Button
+                            className="w-full"
                             size="sm"
-                            variant="outline"
-                            loading={busyKey === ev.id}
-                            onClick={() => void deleteEvent(ev)}
-                            icon={<Trash2 className="h-3.5 w-3.5 text-rose-600" />}
+                            loading={busyKey === plan.id}
+                            onClick={() => void savePlan(plan)}
+                            icon={<Save className="h-3.5 w-3.5" />}
                           >
-                            Delete
+                            Save Plan
                           </Button>
                         </div>
                       </Card>
@@ -539,79 +794,58 @@ export default function SuperAdminPage() {
                   </div>
                 </div>
               )}
-
-              {/* Tab 3: Server Health */}
-              {tab === "server" && (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Card>
-                    <CardHeader title="Backend Services" description="Live KVM 2 service checks" />
-                    <div className="space-y-2.5 p-5 text-sm">
-                      {data.health?.checks ? (
-                        Object.entries(data.health.checks).map(([k, v]) => (
-                          <div
-                            key={k}
-                            className="flex items-center justify-between rounded-xl border border-line bg-canvas/60 px-3.5 py-2"
-                          >
-                            <span className="font-medium capitalize text-ink">
-                              {k.replace(/_/g, " ")}
-                            </span>
-                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
-                              <CheckCircle2 className="h-3.5 w-3.5" />
-                              {v}
-                            </span>
-                          </div>
-                        ))
-                      ) : (
-                        <p className="text-xs text-muted">No health checks reported.</p>
-                      )}
-                    </div>
-                  </Card>
-
-                  <Card>
-                    <CardHeader title="KVM 2 Resources" description="Disk & RAM usage" />
-                    <div className="space-y-3 p-5 text-sm">
-                      {data.server ? (
-                        <>
-                          <div className="rounded-xl border border-line bg-canvas/60 p-3.5">
-                            <div className="flex justify-between text-xs font-medium">
-                              <span>NVMe Disk</span>
-                              <span>
-                                {data.server.disk_used_gb} GB / {data.server.disk_total_gb} GB (
-                                {data.server.disk_percent}%)
-                              </span>
-                            </div>
-                            <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-200">
-                              <div
-                                className="h-full bg-brand-600"
-                                style={{ width: `${Math.min(100, data.server.disk_percent)}%` }}
-                              />
-                            </div>
-                          </div>
-                          <div className="rounded-xl border border-line bg-canvas/60 p-3.5">
-                            <div className="flex justify-between text-xs font-medium">
-                              <span>Memory (RAM)</span>
-                              <span>
-                                {data.server.mem_used_gb} GB / {data.server.mem_total_gb} GB (
-                                {data.server.mem_percent}%)
-                              </span>
-                            </div>
-                            <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-200">
-                              <div
-                                className="h-full bg-emerald-600"
-                                style={{ width: `${Math.min(100, data.server.mem_percent)}%` }}
-                              />
-                            </div>
-                          </div>
-                        </>
-                      ) : (
-                        <p className="text-xs text-muted">Server stats unavailable.</p>
-                      )}
-                    </div>
-                  </Card>
-                </div>
-              )}
             </>
           ) : null}
+        </div>
+      )}
+
+      {/* Custom Studio Limits Modal */}
+      {editingStudio && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md space-y-4 rounded-2xl border border-line bg-surface p-5 shadow-xl">
+            <div>
+              <h2 className="text-base font-semibold text-ink">
+                Custom Limits — {editingStudio.name}
+              </h2>
+              <p className="text-xs text-muted">{editingStudio.email}</p>
+            </div>
+            <Field label="Storage Limit (GB)" htmlFor="custom-storage-gb">
+              <Input
+                id="custom-storage-gb"
+                type="number"
+                value={customStorageGb}
+                onChange={(e) => setCustomStorageGb(Number(e.target.value) || 1)}
+              />
+            </Field>
+            <Field label="Max Events Limit" htmlFor="custom-max-events">
+              <Input
+                id="custom-max-events"
+                type="number"
+                value={customMaxEvents}
+                onChange={(e) => setCustomMaxEvents(Number(e.target.value) || 1)}
+              />
+            </Field>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="outline" onClick={() => setEditingStudio(null)}>
+                Cancel
+              </Button>
+              <Button
+                loading={busyKey === editingStudio.email}
+                onClick={() =>
+                  void updateStudio(
+                    editingStudio.email,
+                    {
+                      storage_limit_gb: customStorageGb,
+                      max_events: customMaxEvents,
+                    },
+                    `Updated custom limits for ${editingStudio.email}`,
+                  )
+                }
+              >
+                Save Limits
+              </Button>
+            </div>
+          </div>
         </div>
       )}
     </AppShell>

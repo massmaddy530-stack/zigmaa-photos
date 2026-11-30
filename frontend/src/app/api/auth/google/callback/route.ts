@@ -12,6 +12,7 @@ import {
   exchangeCode, GoogleAuthError, googleSigningKey, OAUTH_TX_COOKIE, OAUTH_TX_PATH, openTransaction, safeEqual, safeNextPath,
   verifyIdToken,
 } from "@/lib/auth/google";
+import { getStudioPlanInDb, SUPERADMIN_EMAIL } from "@/lib/auth/db";
 import { loginLimiter } from "@/lib/auth/rate-limit";
 import { clientIp } from "@/lib/auth/request";
 import { createSessionToken } from "@/lib/auth/session";
@@ -71,6 +72,12 @@ export async function GET(req: NextRequest) {
   const existingUser = (await findUserAsync(verifiedUser.email)) || findUserByEmail(verifiedUser.email);
   if (!existingUser && !google.allowedEmails.has(verifiedUser.email.toLowerCase())) {
     return fail("not_allowed");
+  }
+  if (verifiedUser.email.trim().toLowerCase() !== SUPERADMIN_EMAIL) {
+    const plan = await getStudioPlanInDb(verifiedUser.email);
+    if (plan?.plan_status === "suspended") {
+      return fail("account_suspended");
+    }
   }
   if (existingUser && (verifiedUser.name || verifiedUser.picture)) {
     await updateUserProfileAsync(verifiedUser.email, {

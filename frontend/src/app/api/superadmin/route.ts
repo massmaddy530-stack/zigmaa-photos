@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  deleteStudioFromDb,
+  listPlansFromDb,
   listStudiosFromDb,
   SUPERADMIN_EMAIL,
+  updatePlanInDb,
   updateStudioPlanInDb,
 } from "@/lib/auth/db";
 import { hasCsrfHeader, isSameOrigin } from "@/lib/auth/request";
@@ -11,7 +14,9 @@ import { API_BASE_URL, authConfig, SESSION_COOKIE, SESSION_MAX_AGE_S } from "@/l
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-async function resolveSuperAdmin(req: NextRequest): Promise<{ ok: true; email: string; adminApiKey: string } | { ok: false; res: NextResponse }> {
+async function resolveSuperAdmin(
+  req: NextRequest,
+): Promise<{ ok: true; email: string; adminApiKey: string } | { ok: false; res: NextResponse }> {
   const config = authConfig();
   if (!config) {
     return { ok: false, res: NextResponse.json({ error: "Auth not configured" }, { status: 503 }) };
@@ -21,7 +26,8 @@ async function resolveSuperAdmin(req: NextRequest): Promise<{ ok: true; email: s
     return { ok: false, res: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
   }
   const payload = await verifySessionToken(token, config, SESSION_MAX_AGE_S);
-  const midValid = payload !== null || (await verifyMiddlewareSession(token, config.sessionSecret, SESSION_MAX_AGE_S));
+  const midValid =
+    payload !== null || (await verifyMiddlewareSession(token, config.sessionSecret, SESSION_MAX_AGE_S));
   if (!midValid) {
     return { ok: false, res: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
   }
@@ -46,17 +52,17 @@ export async function GET(req: NextRequest) {
   const auth = await resolveSuperAdmin(req);
   if (!auth.ok) return auth.res;
 
-  const [studios, backendRes, healthRes] = await Promise.all([
+  const [studios, plans, backendRes] = await Promise.all([
     listStudiosFromDb(),
+    listPlansFromDb(),
     fetch(`${API_BASE_URL}/api/v1/superadmin/overview`, {
       headers: {
         Authorization: `Bearer ${auth.adminApiKey}`,
         "X-User-Email": auth.email,
       },
       cache: "no-store",
-    }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-    fetch(`${API_BASE_URL}/health`, { cache: "no-store" })
-      .then((r) => r.json().catch(() => null))
+    })
+      .then((r) => (r.ok ? r.json() : null))
       .catch(() => null),
   ]);
 
@@ -73,22 +79,42 @@ export async function GET(req: NextRequest) {
     };
   });
 
+  // Compute revenue & renewals summary
+  const planPriceMap = new Map(plans.map((p) => [p.id, p.price_inr]));
+  const now = Date.now();
+  const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+  let activePaidCount = 0;
+  let estimatedMrrInr = 0;
+  let expiringSoonCount = 0;
+
+  for (const s of mergedStudios) {
+    if (s.email === SUPERADMIN_EMAIL) continue;
+    const isExpired = s.expires_at ? s.expires_at < now : false;
+    if (s.plan_status === "active" && !isExpired) {
+      const price = planPriceMap.get(s.plan) ?? 0;
+      if (price > 0) {
+        activePaidCount++;
+        estimatedMrrInr += price;
+      }
+      if (s.expires_at && s.expires_at - now <= sevenDaysMs) {
+        expiringSoonCount++;
+      }
+    }
+  }
+
   return NextResponse.json({
+    backendOk: Boolean(backendRes),
     studios: mergedStudios,
+    plans,
+    revenue: {
+      activePaidCount,
+      estimatedMrrInr,
+      expiringSoonCount,
+    },
     totals: backendRes?.totals ?? { events: 0, photos: 0, faces: 0, storage_bytes: 0 },
     events: backendRes?.events ?? [],
-    server: backendRes?.server ?? null,
-    health: healthRes ?? null,
   });
 }
-
-const PLAN_PRESETS: Record<string, { storage_limit_gb: number; max_events: number }> = {
-  trial: { storage_limit_gb: 10, max_events: 2 },
-  per_event: { storage_limit_gb: 25, max_events: 1 },
-  starter: { storage_limit_gb: 50, max_events: 5 },
-  pro: { storage_limit_gb: 250, max_events: 999 },
-  agency: { storage_limit_gb: 1000, max_events: 9999 },
-};
 
 export async function PATCH(req: NextRequest) {
   if (!hasCsrfHeader(req) || !isSameOrigin(req)) {
@@ -106,6 +132,9 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "Cannot suspend Super Admin" }, { status: 400 });
   }
 
+  const plans = await listPlansFromDb();
+  const planMap = new Map(plans.map((p) => [p.id, p]));
+
   const updates: {
     plan?: string;
     plan_status?: "active" | "suspended";
@@ -116,7 +145,7 @@ export async function PATCH(req: NextRequest) {
 
   if (typeof body.plan === "string") {
     updates.plan = body.plan;
-    const preset = PLAN_PRESETS[body.plan];
+    const preset = planMap.get(body.plan);
     if (preset && body.applyPreset !== false) {
       updates.storage_limit_gb = preset.storage_limit_gb;
       updates.max_events = preset.max_events;
@@ -132,9 +161,10 @@ export async function PATCH(req: NextRequest) {
     updates.max_events = Math.round(body.max_events);
   }
   if (typeof body.extendDays === "number" && body.extendDays > 0) {
-    const base = typeof body.currentExpiresAt === "number" && body.currentExpiresAt > Date.now()
-      ? body.currentExpiresAt
-      : Date.now();
+    const base =
+      typeof body.currentExpiresAt === "number" && body.currentExpiresAt > Date.now()
+        ? body.currentExpiresAt
+        : Date.now();
     updates.expires_at = base + body.extendDays * 24 * 60 * 60 * 1000;
     updates.plan_status = "active";
   } else if (body.expires_at !== undefined) {
@@ -148,6 +178,33 @@ export async function PATCH(req: NextRequest) {
   return NextResponse.json({ ok: true });
 }
 
+export async function PUT(req: NextRequest) {
+  if (!hasCsrfHeader(req) || !isSameOrigin(req)) {
+    return NextResponse.json({ error: "CSRF blocked" }, { status: 403 });
+  }
+  const auth = await resolveSuperAdmin(req);
+  if (!auth.ok) return auth.res;
+
+  const body = await req.json().catch(() => null);
+  if (!body || typeof body.id !== "string" || typeof body.name !== "string") {
+    return NextResponse.json({ error: "Invalid plan payload" }, { status: 400 });
+  }
+
+  const ok = await updatePlanInDb({
+    id: body.id.trim(),
+    name: body.name.trim(),
+    price_inr: Number(body.price_inr) || 0,
+    billing_cycle: typeof body.billing_cycle === "string" ? body.billing_cycle.trim() : "monthly",
+    storage_limit_gb: Number(body.storage_limit_gb) || 50,
+    max_events: Number(body.max_events) || 5,
+    validity_days: Number(body.validity_days) || 30,
+  });
+  if (!ok) {
+    return NextResponse.json({ error: "Failed to save plan" }, { status: 500 });
+  }
+  return NextResponse.json({ ok: true });
+}
+
 export async function DELETE(req: NextRequest) {
   if (!hasCsrfHeader(req) || !isSameOrigin(req)) {
     return NextResponse.json({ error: "CSRF blocked" }, { status: 403 });
@@ -155,9 +212,21 @@ export async function DELETE(req: NextRequest) {
   const auth = await resolveSuperAdmin(req);
   if (!auth.ok) return auth.res;
 
+  const studioEmail = req.nextUrl.searchParams.get("studioEmail");
+  if (studioEmail) {
+    if (studioEmail.trim().toLowerCase() === SUPERADMIN_EMAIL) {
+      return NextResponse.json({ error: "Cannot delete Super Admin account" }, { status: 400 });
+    }
+    const ok = await deleteStudioFromDb(studioEmail);
+    if (!ok) {
+      return NextResponse.json({ error: "Failed to delete studio user" }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true });
+  }
+
   const eventId = req.nextUrl.searchParams.get("eventId");
   if (!eventId) {
-    return NextResponse.json({ error: "eventId required" }, { status: 400 });
+    return NextResponse.json({ error: "eventId or studioEmail required" }, { status: 400 });
   }
 
   const res = await fetch(`${API_BASE_URL}/api/v1/superadmin/events/${encodeURIComponent(eventId)}`, {
