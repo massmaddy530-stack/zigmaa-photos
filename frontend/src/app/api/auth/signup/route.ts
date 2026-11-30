@@ -25,6 +25,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (email === "zigmaatech@gmail.com") {
+      return NextResponse.json(
+        { ok: false, error: "This email is reserved for Super Admin and cannot be used to create a normal user account." },
+        { status: 403 }
+      );
+    }
+
     const hasUpper = /[A-Z]/.test(password);
     const hasLower = /[a-z]/.test(password);
     const hasSymbol = /[^A-Za-z0-9]/.test(password);

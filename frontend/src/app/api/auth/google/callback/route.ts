@@ -15,7 +15,7 @@ import {
 import { loginLimiter } from "@/lib/auth/rate-limit";
 import { clientIp } from "@/lib/auth/request";
 import { createSessionToken } from "@/lib/auth/session";
-import { findUserAsync, findUserByEmail, saveUserAsync, updateUserProfileAsync } from "@/lib/auth/user-store";
+import { findUserAsync, findUserByEmail, updateUserProfileAsync } from "@/lib/auth/user-store";
 import { authConfig, cookieSecure, googleConfig, LEGACY_SESSION_COOKIE, SESSION_COOKIE, SESSION_MAX_AGE_S } from "@/lib/server-config";
 
 export const runtime = "nodejs";
@@ -69,17 +69,10 @@ export async function GET(req: NextRequest) {
   loginLimiter.reset(client);
 
   const existingUser = (await findUserAsync(verifiedUser.email)) || findUserByEmail(verifiedUser.email);
-  if (!existingUser) {
-    await saveUserAsync({
-      id: `usr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      email: verifiedUser.email,
-      passwordHash: "",
-      name: verifiedUser.name || verifiedUser.email.split("@")[0],
-      picture: verifiedUser.picture || "",
-      role: "admin",
-      createdAt: Date.now(),
-    });
-  } else if (verifiedUser.name || verifiedUser.picture) {
+  if (!existingUser && !google.allowedEmails.has(verifiedUser.email.toLowerCase())) {
+    return fail("not_allowed");
+  }
+  if (existingUser && (verifiedUser.name || verifiedUser.picture)) {
     await updateUserProfileAsync(verifiedUser.email, {
       name: verifiedUser.name || existingUser.name,
       picture: verifiedUser.picture || existingUser.picture,
