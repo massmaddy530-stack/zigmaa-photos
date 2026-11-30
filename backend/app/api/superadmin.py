@@ -95,24 +95,23 @@ async def superadmin_overview(
     studio_rows = (
         await session.execute(
             select(
-                func.lower(func.coalesce(Event.owner_email, "unassigned")).label("owner"),
+                Event.owner_email,
                 func.count(func.distinct(Event.id)).label("events_count"),
                 func.count(Photo.id).label("photos_count"),
                 func.coalesce(func.sum(Photo.size_bytes), 0).label("storage_bytes"),
             )
             .outerjoin(Photo, Photo.event_id == Event.id)
-            .group_by(func.lower(func.coalesce(Event.owner_email, "unassigned")))
+            .group_by(Event.owner_email)
         )
     ).all()
 
-    by_studio = {
-        r.owner: {
-            "events_count": int(r.events_count),
-            "photos_count": int(r.photos_count),
-            "storage_bytes": int(r.storage_bytes),
-        }
-        for r in studio_rows
-    }
+    by_studio: dict[str, dict[str, int]] = {}
+    for r in studio_rows:
+        key = (r.owner_email or "unassigned").strip().lower()
+        cur = by_studio.setdefault(key, {"events_count": 0, "photos_count": 0, "storage_bytes": 0})
+        cur["events_count"] += int(r.events_count)
+        cur["photos_count"] += int(r.photos_count)
+        cur["storage_bytes"] += int(r.storage_bytes)
 
     # All events with counts & sizes
     event_rows = (
