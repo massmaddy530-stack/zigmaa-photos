@@ -8,7 +8,7 @@ import {
   updatePlanInDb,
   updateStudioPlanInDb,
 } from "@/lib/auth/db";
-import { getAllUsers } from "@/lib/auth/user-store";
+import { getAllUsers, deleteUserFromStore } from "@/lib/auth/user-store";
 import { hasCsrfHeader, isSameOrigin } from "@/lib/auth/request";
 import { verifyMiddlewareSession, verifySessionToken } from "@/lib/auth/session";
 import { API_BASE_URL, authConfig, SESSION_COOKIE, SESSION_MAX_AGE_S } from "@/lib/server-config";
@@ -226,6 +226,7 @@ export async function DELETE(req: NextRequest) {
     if (studioEmail.trim().toLowerCase() === SUPERADMIN_EMAIL) {
       return NextResponse.json({ error: "Cannot delete Super Admin account" }, { status: 400 });
     }
+    deleteUserFromStore(studioEmail);
     const ok = await deleteStudioFromDb(studioEmail);
     if (!ok) {
       return NextResponse.json({ error: "Failed to delete studio user" }, { status: 500 });
@@ -270,5 +271,54 @@ export async function POST(req: NextRequest) {
     const data = await res.json().catch(() => ({ deleted_events: 0 }));
     return NextResponse.json(data, { status: res.status });
   }
+
+  if (body?.action === "bulk_delete_studios" && Array.isArray(body.emails)) {
+    let deleted = 0;
+    for (const rawEmail of body.emails) {
+      if (typeof rawEmail !== "string") continue;
+      const email = rawEmail.trim().toLowerCase();
+      if (!email || email === SUPERADMIN_EMAIL) continue;
+      deleteUserFromStore(email);
+      const ok = await deleteStudioFromDb(email);
+      if (ok) deleted++;
+    }
+    return NextResponse.json({ ok: true, deleted });
+  }
+
+  if (
+    body?.action === "bulk_status_studios" &&
+    Array.isArray(body.emails) &&
+    (body.plan_status === "active" || body.plan_status === "suspended")
+  ) {
+    let updated = 0;
+    for (const rawEmail of body.emails) {
+      if (typeof rawEmail !== "string") continue;
+      const email = rawEmail.trim().toLowerCase();
+      if (!email || email === SUPERADMIN_EMAIL) continue;
+      const ok = await updateStudioPlanInDb(email, { plan_status: body.plan_status });
+      if (ok) updated++;
+    }
+    return NextResponse.json({ ok: true, updated });
+  }
+
+  if (body?.action === "bulk_delete_events" && Array.isArray(body.eventIds)) {
+    let deleted = 0;
+    for (const rawId of body.eventIds) {
+      if (typeof rawId !== "string" || !rawId.trim()) continue;
+      const res = await fetch(
+        `${API_BASE_URL}/api/v1/superadmin/events/${encodeURIComponent(rawId.trim())}`,
+        {
+          method: "DELETE",
+          headers: {
+            Authorization: `Bearer ${auth.adminApiKey}`,
+            "X-User-Email": auth.email,
+          },
+        },
+      ).catch(() => null);
+      if (res?.ok) deleted++;
+    }
+    return NextResponse.json({ ok: true, deleted });
+  }
+
   return NextResponse.json({ error: "Unknown action" }, { status: 400 });
 }

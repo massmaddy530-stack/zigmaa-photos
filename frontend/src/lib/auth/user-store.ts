@@ -293,3 +293,11 @@ export async function updateUserProfileAsync(email: string, updates: Partial<Sto
   });
   return res;
 }
+
+export function deleteUserFromStore(email: string): void {
+  const map = initMemoryMap();
+  const norm = email.trim().toLowerCase();
+  if (map.delete(norm)) {
+    persistToFile(map);
+  }
+}

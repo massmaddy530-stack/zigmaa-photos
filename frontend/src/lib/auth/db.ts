@@ -257,6 +257,11 @@ export async function ensureStudioSchema(): Promise<void> {
       ALTER TABLE public.users ADD COLUMN IF NOT EXISTS storage_limit_gb integer DEFAULT 25;
       ALTER TABLE public.users ADD COLUMN IF NOT EXISTS max_events integer DEFAULT 5;
       ALTER TABLE public.users ADD COLUMN IF NOT EXISTS expires_at bigint;
+      ALTER TABLE public.users ADD COLUMN IF NOT EXISTS last_login_at bigint;
+      CREATE TABLE IF NOT EXISTS public.deleted_studios (
+        email text PRIMARY KEY,
+        deleted_at bigint NOT NULL
+      );
     `);
     await pool.query(
       `INSERT INTO public.users (id, email, password_hash, name, role, plan, plan_status, storage_limit_gb, max_events, created_at)
@@ -299,10 +304,27 @@ export async function syncKnownStudiosToDb(
   const pool = getPool();
   if (!pool) return;
   await ensureStudioSchema();
+  const deletedEmails = new Set<string>();
+  try {
+    const delRes = await pool.query(`SELECT LOWER(email) AS email FROM public.deleted_studios`);
+    for (const r of delRes.rows) {
+      if (r.email) deletedEmails.add(String(r.email).toLowerCase());
+    }
+  } catch {
+    /* ignore */
+  }
   const oneDayExpiry = Date.now() + 24 * 60 * 60 * 1000;
   for (const u of users) {
     const email = u.email.trim().toLowerCase();
-    if (!email || email === SUPERADMIN_EMAIL || email === "unassigned" || !email.includes("@")) continue;
+    if (
+      !email ||
+      email === SUPERADMIN_EMAIL ||
+      email === "unassigned" ||
+      !email.includes("@") ||
+      deletedEmails.has(email)
+    ) {
+      continue;
+    }
     try {
       await pool.query(
         `INSERT INTO public.users (id, email, password_hash, name, company, contact, role, plan, plan_status, storage_limit_gb, max_events, expires_at, created_at)
@@ -457,7 +479,14 @@ export async function deleteStudioFromDb(email: string): Promise<boolean> {
   const norm = email.trim().toLowerCase();
   if (norm === SUPERADMIN_EMAIL) return false;
   try {
+    await ensureStudioSchema();
     await pool.query(`DELETE FROM public.users WHERE LOWER(email) = LOWER($1)`, [norm]);
+    await pool.query(
+      `INSERT INTO public.deleted_studios (email, deleted_at)
+       VALUES ($1, $2)
+       ON CONFLICT (email) DO UPDATE SET deleted_at = EXCLUDED.deleted_at`,
+      [norm, Date.now()],
+    );
     return true;
   } catch (err) {
     console.warn("deleteStudioFromDb failed:", err instanceof Error ? err.message : err);
