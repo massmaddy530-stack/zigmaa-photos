@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Mail, Phone, Globe } from "lucide-react";
+import { Mail, Phone, Globe, MapPin } from "lucide-react";
 import { PolicyShell } from "@/components/policy-shell";
 
 export const metadata: Metadata = {
@@ -21,10 +21,10 @@ export default function ContactPage() {
             <span>Email Support</span>
           </div>
           <a
-            href="mailto:zigmaatech@gmail.com"
+            href="mailto:info@zigmaatech.com"
             className="mt-2 block text-sm font-semibold text-ink hover:text-[#e50914]"
           >
-            zigmaatech@gmail.com
+            info@zigmaatech.com
           </a>
         </div>
 
@@ -34,10 +34,10 @@ export default function ContactPage() {
             <span>Phone / WhatsApp</span>
           </div>
           <a
-            href="tel:+919361630080"
+            href="tel:+918870235207"
             className="mt-2 block text-sm font-semibold text-ink hover:text-[#e50914]"
           >
-            +91 93616 30080
+            +91 88702 35207
           </a>
         </div>
 
@@ -48,6 +48,16 @@ export default function ContactPage() {
           </div>
           <div className="mt-2 text-sm font-semibold text-ink">zigmaamoments.com</div>
         </div>
+      </div>
+
+      <div className="rounded-2xl border border-line bg-canvas/50 p-4">
+        <div className="flex items-center gap-2 text-xs font-semibold text-muted">
+          <MapPin className="h-4 w-4 text-[#e50914]" />
+          <span>Registered Business Address</span>
+        </div>
+        <p className="mt-2 text-sm font-medium text-ink">
+          26B/41A, Ebenezer Castle, Kamaraj Nagar 3rd Street, Thoothukudi - 628008.
+        </p>
       </div>
 
       <section className="space-y-1 pt-2 text-xs text-muted">

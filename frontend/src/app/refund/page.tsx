@@ -44,10 +44,10 @@ export default function RefundPage() {
         <h2 className="text-base font-semibold text-ink">4. Support Contact</h2>
         <p>
           Email:{" "}
-          <a href="mailto:zigmaatech@gmail.com" className="font-medium text-[#e50914] hover:underline">
-            zigmaatech@gmail.com
+          <a href="mailto:info@zigmaatech.com" className="font-medium text-[#e50914] hover:underline">
+            info@zigmaatech.com
           </a>{" "}
-          · Phone: <strong>+91 93616 30080</strong>
+          · Phone: <strong>+91 88702 35207</strong>
         </p>
       </section>
     </PolicyShell>

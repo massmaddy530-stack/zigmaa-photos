@@ -45,8 +45,8 @@ export default function PrivacyPage() {
         <h2 className="text-base font-semibold text-ink">4. Contact</h2>
         <p>
           For privacy questions or data deletion requests, contact us at{" "}
-          <a href="mailto:zigmaatech@gmail.com" className="font-medium text-[#e50914] hover:underline">
-            zigmaatech@gmail.com
+          <a href="mailto:info@zigmaatech.com" className="font-medium text-[#e50914] hover:underline">
+            info@zigmaatech.com
           </a>
           .
         </p>

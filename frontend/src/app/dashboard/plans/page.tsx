@@ -322,7 +322,7 @@ export default function PlansPage() {
                           Upgrade / Activate (₹{formatNumber(plan.price_inr)})
                         </Button>
                         <a
-                          href={`https://wa.me/919361630080?text=${whatsappMsg}`}
+                          href={`https://wa.me/918870235207?text=${whatsappMsg}`}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="flex w-full items-center justify-center gap-1.5 text-[11px] font-medium text-muted hover:text-ink"
@@ -333,7 +333,7 @@ export default function PlansPage() {
                       </div>
                     ) : (
                       <a
-                        href={`https://wa.me/919361630080?text=${whatsappMsg}`}
+                        href={`https://wa.me/918870235207?text=${whatsappMsg}`}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#e50914] px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#b80710]"
