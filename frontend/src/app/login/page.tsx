@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 import { LoginForm } from "./login-form";
 
@@ -27,6 +28,23 @@ export default async function LoginPage() {
           <Suspense>
             <LoginForm />
           </Suspense>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-t border-white/10 pt-3.5 text-[11px] text-white/50">
+            <Link href="/privacy" className="hover:text-white/85 transition-colors">
+              Privacy
+            </Link>
+            <span>·</span>
+            <Link href="/terms" className="hover:text-white/85 transition-colors">
+              Terms
+            </Link>
+            <span>·</span>
+            <Link href="/refund" className="hover:text-white/85 transition-colors">
+              Refund
+            </Link>
+            <span>·</span>
+            <Link href="/contact" className="hover:text-white/85 transition-colors">
+              Contact
+            </Link>
+          </div>
         </div>
       </div>
     </div>
