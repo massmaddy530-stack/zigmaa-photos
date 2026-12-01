@@ -25,8 +25,9 @@ export async function middleware(req: NextRequest) {
       url.port = "";
       if (fwdProto === "https" || fwdProto === "http") url.protocol = `${fwdProto}:`;
     }
+    const targetPath = req.nextUrl.pathname + req.nextUrl.search;
     url.pathname = "/login";
-    url.search = `?next=${encodeURIComponent(req.nextUrl.pathname + req.nextUrl.search)}`;
+    url.search = targetPath === "/dashboard" ? "" : `?next=${encodeURIComponent(targetPath)}`;
     res = NextResponse.redirect(url);
     if (token) res.cookies.delete(SESSION_COOKIE);
   }

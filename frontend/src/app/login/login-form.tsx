@@ -138,6 +138,13 @@ export function LoginForm() {
   const googleError = params.get("error");
 
   useEffect(() => {
+    if (params.get("next") === "/dashboard") {
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("next");
+        window.history.replaceState({}, "", url.toString());
+      } catch {}
+    }
     if (!googleError) return;
     if (googleError === "account_suspended") {
       showNotice("Account Blocked", "Your studio account has been blocked by administrator.");
@@ -539,7 +546,11 @@ export function LoginForm() {
 
             {/* Translucent Dark Pill Button: Sign in with Google */}
             <a
-              href={`/api/auth/google/start?next=${encodeURIComponent(next)}`}
+              href={
+                next === "/dashboard"
+                  ? "/api/auth/google/start"
+                  : `/api/auth/google/start?next=${encodeURIComponent(next)}`
+              }
               className="flex w-full items-center justify-center gap-2.5 rounded-full border border-white/15 bg-white/[0.06] hover:bg-white/[0.12] py-3 text-center text-sm font-medium text-white shadow-sm transition-all active:scale-[0.99]"
             >
               <GoogleIcon />
