@@ -12,6 +12,9 @@ import {
   Images,
   IndianRupee,
   LayoutDashboard,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   RefreshCw,
   Save,
   Search,
@@ -20,6 +23,7 @@ import {
   Sliders,
   Trash2,
   Users,
+  X,
 } from "lucide-react";
 
 import { ProfileMenu } from "@/components/profile-menu";
@@ -117,6 +121,9 @@ export default function SuperAdminPage() {
   const [forbidden, setForbidden] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [section, setSection] = React.useState<AdminSection>("overview");
+  const [sidebarOpen, setSidebarOpen] = React.useState(true);
+  const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
+  const [studioFilter, setStudioFilter] = React.useState<"all" | "active" | "trial" | "expired">("all");
   const [busyKey, setBusyKey] = React.useState<string | null>(null);
   const [cleaning, setCleaning] = React.useState(false);
   const [studioQuery, setStudioQuery] = React.useState("");
@@ -313,15 +320,21 @@ export default function SuperAdminPage() {
 
   const filteredStudios = React.useMemo(() => {
     if (!data) return [];
+    const now = Date.now();
     const q = studioQuery.trim().toLowerCase();
-    if (!q) return data.studios;
-    return data.studios.filter(
-      (s) =>
+    return data.studios.filter((s) => {
+      const isExpired = s.expires_at ? s.expires_at < now : false;
+      if (studioFilter === "active" && (s.plan_status !== "active" || isExpired)) return false;
+      if (studioFilter === "trial" && s.plan !== "trial") return false;
+      if (studioFilter === "expired" && s.plan_status !== "suspended" && !isExpired) return false;
+      if (!q) return true;
+      return (
         s.name.toLowerCase().includes(q) ||
         s.email.toLowerCase().includes(q) ||
-        s.plan.toLowerCase().includes(q),
-    );
-  }, [data, studioQuery]);
+        s.plan.toLowerCase().includes(q)
+      );
+    });
+  }, [data, studioQuery, studioFilter]);
 
   const filteredEvents = React.useMemo(() => {
     if (!data) return [];
@@ -387,21 +400,120 @@ export default function SuperAdminPage() {
   }
 
   return (
-    <div className="min-h-dvh dashboard-background flex flex-col lg:flex-row">
-      {/* Full-Height Fixed Left Sidebar (Desktop) */}
-      <aside className="hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:border-r lg:border-line lg:bg-white">
-        <div className="flex h-16 items-center gap-2.5 border-b border-line px-5">
-          <img
-            src="/logo.png"
-            alt="Zigmaa Logo"
-            className="h-9 w-9 rounded-xl object-cover shadow-sm ring-1 ring-brand-500/20"
+    <div className="h-dvh overflow-hidden dashboard-background flex flex-col lg:flex-row">
+      {/* Mobile Slide-Over Sidebar */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <div
+            className="fixed inset-0 bg-black/40 backdrop-blur-xs"
+            onClick={() => setMobileMenuOpen(false)}
           />
-          <div className="min-w-0">
-            <div className="font-display text-base font-bold leading-tight text-ink">
-              Zigmaa <span className="text-[#e50914]">Moments</span>
+          <aside className="relative z-10 flex h-full w-64 flex-col border-r border-line bg-white shadow-2xl">
+            <div className="flex h-16 items-center justify-between border-b border-line px-4">
+              <div className="flex items-center gap-2.5">
+                <img
+                  src="/logo.png"
+                  alt="Zigmaa Logo"
+                  className="h-9 w-9 rounded-xl object-cover shadow-sm ring-1 ring-brand-500/20"
+                />
+                <div className="min-w-0">
+                  <div className="font-display text-base font-bold leading-tight text-ink">
+                    Zigmaa <span className="text-[#e50914]">Moments</span>
+                  </div>
+                  <div className="text-[11px] font-medium text-muted">Owner Control</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                aria-label="Close sidebar"
+                className="rounded-lg p-1.5 text-muted hover:bg-canvas hover:text-ink"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
-            <div className="text-[11px] font-medium text-muted">Owner Control</div>
+            <div className="flex-1 overflow-y-auto px-3 py-4">
+              <nav className="space-y-1">
+                {navItems.map((item) => {
+                  const Icon = item.icon;
+                  const active = section === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setSection(item.id);
+                        setMobileMenuOpen(false);
+                      }}
+                      className={cn(
+                        "flex w-full items-center justify-between gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition-colors",
+                        active
+                          ? "bg-[#e50914] text-white shadow-sm"
+                          : "text-ink/80 hover:bg-canvas hover:text-ink",
+                      )}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Icon className="h-4 w-4 shrink-0" />
+                        <span>{item.label}</span>
+                      </span>
+                      {item.badge !== undefined && (
+                        <span
+                          className={cn(
+                            "rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                            active ? "bg-white/20 text-white" : "bg-canvas text-muted",
+                          )}
+                        >
+                          {item.badge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
+            <div className="border-t border-line p-3">
+              <Link
+                href="/dashboard"
+                className="flex w-full items-center justify-between rounded-xl border border-line bg-canvas/60 px-3 py-2.5 text-xs font-semibold text-ink transition-colors hover:bg-canvas"
+              >
+                <span>Open Studio View</span>
+                <ExternalLink className="h-3.5 w-3.5 text-muted" />
+              </Link>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* Full-Height Fixed Left Sidebar (Desktop, Collapsible) */}
+      <aside
+        className={cn(
+          "hidden lg:flex lg:h-full lg:shrink-0 lg:flex-col lg:bg-white transition-all duration-200",
+          sidebarOpen ? "lg:w-64 lg:border-r lg:border-line" : "lg:w-0 lg:overflow-hidden lg:border-r-0",
+        )}
+      >
+        <div className="flex h-16 items-center justify-between gap-2 border-b border-line px-4">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src="/logo.png"
+              alt="Zigmaa Logo"
+              className="h-9 w-9 shrink-0 rounded-xl object-cover shadow-sm ring-1 ring-brand-500/20"
+            />
+            <div className="min-w-0">
+              <div className="truncate font-display text-base font-bold leading-tight text-ink">
+                Zigmaa <span className="text-[#e50914]">Moments</span>
+              </div>
+              <div className="text-[11px] font-medium text-muted">Owner Control</div>
+            </div>
           </div>
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(false)}
+            aria-label="Close sidebar"
+            title="Collapse sidebar"
+            className="rounded-lg p-1.5 text-muted transition-colors hover:bg-canvas hover:text-ink"
+          >
+            <PanelLeftClose className="h-4 w-4" />
+          </button>
         </div>
 
         <div className="flex-1 overflow-y-auto px-3 py-4">
@@ -426,7 +538,7 @@ export default function SuperAdminPage() {
                 >
                   <span className="flex items-center gap-2.5">
                     <Icon className="h-4 w-4 shrink-0" />
-                    <span>{item.label}</span>
+                    <span className="truncate">{item.label}</span>
                   </span>
                   {item.badge !== undefined && (
                     <span
@@ -449,22 +561,36 @@ export default function SuperAdminPage() {
             href="/dashboard"
             className="flex w-full items-center justify-between rounded-xl border border-line bg-canvas/60 px-3 py-2.5 text-xs font-semibold text-ink transition-colors hover:bg-canvas"
           >
-            <span>Open Studio View</span>
-            <ExternalLink className="h-3.5 w-3.5 text-muted" />
+            <span className="truncate">Open Studio View</span>
+            <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted" />
           </Link>
         </div>
       </aside>
 
-      {/* Main Column */}
-      <div className="flex min-w-0 flex-1 flex-col">
+      {/* Main Column (Scrolls Independently) */}
+      <div className="flex h-full min-w-0 flex-1 flex-col overflow-y-auto">
         {/* Top Bar */}
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-line bg-white/90 px-4 backdrop-blur-md sm:px-6 lg:px-8">
+        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between border-b border-line bg-white/90 px-4 backdrop-blur-md sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
-            <img
-              src="/logo.png"
-              alt="Zigmaa Logo"
-              className="h-8 w-8 rounded-lg object-cover lg:hidden"
-            />
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open menu"
+              className="rounded-lg border border-line bg-white p-1.5 text-ink hover:bg-canvas lg:hidden"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+            {!sidebarOpen && (
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(true)}
+                aria-label="Open sidebar"
+                title="Expand sidebar"
+                className="hidden rounded-lg border border-line bg-white p-1.5 text-muted hover:bg-canvas hover:text-ink lg:inline-flex"
+              >
+                <PanelLeftOpen className="h-4 w-4" />
+              </button>
+            )}
             <h1 className="font-display text-lg font-semibold text-ink sm:text-xl">
               {sectionTitle}
             </h1>
@@ -682,16 +808,32 @@ export default function SuperAdminPage() {
               {section === "studios" && (
                 <div className="space-y-4">
                   <Card className="p-4">
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                      <div>
-                        <h2 className="text-base font-semibold text-ink">
-                          Studios & Users ({data.studios.length})
-                        </h2>
-                        <p className="text-xs text-muted">
-                          Assign plans, set manual validity (days/months/years), storage limits, or block/delete accounts.
-                        </p>
+                    <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {(
+                          [
+                            { id: "all", label: `All (${data.studios.length})` },
+                            { id: "active", label: `Active (${activeStudiosCount})` },
+                            { id: "trial", label: `Trial (${trialStudiosCount})` },
+                            { id: "expired", label: `Expired / Blocked (${expiredOrSuspendedCount})` },
+                          ] as const
+                        ).map((tab) => (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => setStudioFilter(tab.id)}
+                            className={cn(
+                              "rounded-full px-3 py-1.5 text-xs font-semibold transition-colors",
+                              studioFilter === tab.id
+                                ? "bg-[#e50914] text-white shadow-xs"
+                                : "bg-canvas text-ink/75 hover:bg-zinc-200/70 hover:text-ink",
+                            )}
+                          >
+                            {tab.label}
+                          </button>
+                        ))}
                       </div>
-                      <div className="relative w-full sm:max-w-xs">
+                      <div className="relative w-full lg:max-w-xs">
                         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
                         <Input
                           type="search"
@@ -709,137 +851,190 @@ export default function SuperAdminPage() {
                       <EmptyState
                         icon={<Users className="h-6 w-6 text-muted" />}
                         title="No studios found"
-                        description="Signed-up studio accounts will appear here."
+                        description="Signed-up studio accounts matching your filter will appear here."
                       />
                     </Card>
                   ) : (
-                    filteredStudios.map((s) => {
-                      const isBusy = busyKey === s.email;
-                      const expired = s.expires_at ? s.expires_at < Date.now() : false;
-                      return (
-                        <Card key={s.email} className="p-4 sm:p-5">
-                          <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
-                            <div className="min-w-0 space-y-1.5">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="font-semibold text-ink">{s.name}</span>
-                                <span className="text-xs text-muted">({s.email})</span>
-                                <span
-                                  className={cn(
-                                    "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium",
-                                    s.plan_status === "suspended"
-                                      ? "bg-rose-50 text-rose-700"
-                                      : expired
-                                      ? "bg-amber-50 text-amber-800"
-                                      : "bg-emerald-50 text-emerald-700",
-                                  )}
+                    <Card className="overflow-visible">
+                      <div className="overflow-x-auto lg:overflow-visible">
+                        <table className="w-full border-collapse text-left text-sm">
+                          <thead>
+                            <tr className="border-b border-line bg-canvas/60 text-[11px] font-semibold uppercase tracking-wider text-muted">
+                              <th className="px-5 py-3.5">Studio / Owner</th>
+                              <th className="px-4 py-3.5">Plan</th>
+                              <th className="px-4 py-3.5">Usage & Storage</th>
+                              <th className="px-4 py-3.5">Expiry</th>
+                              <th className="px-4 py-3.5">Status</th>
+                              <th className="px-5 py-3.5 text-right">Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-line">
+                            {filteredStudios.map((s) => {
+                              const isBusy = busyKey === s.email;
+                              const expired = s.expires_at ? s.expires_at < Date.now() : false;
+                              const usedGb = s.storage_bytes / (1024 ** 3);
+                              const storagePct =
+                                s.storage_limit_gb > 0
+                                  ? Math.min(100, Math.round((usedGb / s.storage_limit_gb) * 100))
+                                  : 0;
+                              const initials = (s.name || s.email).slice(0, 2).toUpperCase();
+
+                              return (
+                                <tr
+                                  key={s.email}
+                                  className="transition-colors hover:bg-canvas/40"
                                 >
-                                  {s.plan_status === "suspended"
-                                    ? "Blocked"
-                                    : expired
-                                    ? "Expired"
-                                    : "Active"}
-                                </span>
-                              </div>
-                              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
-                                <span>
-                                  Plan: <strong className="uppercase text-ink">{s.plan}</strong>
-                                </span>
-                                <span>
-                                  Events: <strong className="text-ink">{s.events_count}</strong> /{" "}
-                                  {s.max_events}
-                                </span>
-                                <span>
-                                  Photos: <strong className="text-ink">{s.photos_count}</strong>
-                                </span>
-                                <span>
-                                  Storage:{" "}
-                                  <strong className="text-ink">{formatGb(s.storage_bytes)}</strong> /{" "}
-                                  {s.storage_limit_gb} GB
-                                </span>
-                                <span className="inline-flex items-center gap-1">
-                                  <Clock className="h-3 w-3" />
-                                  {s.expires_at
-                                    ? `Expires ${new Date(s.expires_at).toLocaleDateString()}`
-                                    : "No expiry"}
-                                </span>
-                              </div>
-                            </div>
+                                  <td className="px-5 py-3.5">
+                                    <div className="flex items-center gap-3">
+                                      <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand-50 text-xs font-bold text-[#e50914] ring-1 ring-brand-200">
+                                        {initials}
+                                      </div>
+                                      <div className="min-w-0">
+                                        <div className="truncate font-semibold text-ink">
+                                          {s.name}
+                                        </div>
+                                        <div className="truncate text-xs text-muted">
+                                          {s.email}
+                                        </div>
+                                      </div>
+                                    </div>
+                                  </td>
 
-                            <div className="flex flex-wrap items-center gap-2">
-                              <div className="w-48">
-                                <Select
-                                  value={s.plan}
-                                  disabled={isBusy}
-                                  onChange={(e) =>
-                                    void updateStudio(
-                                      s.email,
-                                      { plan: e.target.value, applyPreset: true },
-                                      "Plan updated",
-                                      `${s.email} switched to ${e.target.value}.`,
-                                    )
-                                  }
-                                  className="h-9 text-xs"
-                                >
-                                  {data.plans.map((p) => (
-                                    <option key={p.id} value={p.id}>
-                                      {p.name} (₹{p.price_inr})
-                                    </option>
-                                  ))}
-                                </Select>
-                              </div>
+                                  <td className="px-4 py-3.5">
+                                    <div className="w-44">
+                                      <Select
+                                        value={s.plan}
+                                        disabled={isBusy}
+                                        onChange={(e) =>
+                                          void updateStudio(
+                                            s.email,
+                                            { plan: e.target.value, applyPreset: true },
+                                            "Plan updated",
+                                            `${s.email} switched to ${e.target.value}.`,
+                                          )
+                                        }
+                                        className="h-9 text-xs"
+                                      >
+                                        {data.plans.map((p) => (
+                                          <option key={p.id} value={p.id}>
+                                            {p.name} (₹{p.price_inr})
+                                          </option>
+                                        ))}
+                                      </Select>
+                                    </div>
+                                  </td>
 
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                disabled={isBusy}
-                                onClick={() => openManageModal(s)}
-                                icon={<Sliders className="h-3.5 w-3.5" />}
-                              >
-                                Limits & Validity
-                              </Button>
+                                  <td className="px-4 py-3.5">
+                                    <div className="min-w-[170px] space-y-1">
+                                      <div className="flex items-center justify-between text-xs">
+                                        <span className="text-muted">
+                                          <strong className="text-ink">{s.events_count}</strong>/{s.max_events} events ·{" "}
+                                          <strong className="text-ink">{s.photos_count}</strong> photos
+                                        </span>
+                                      </div>
+                                      <div className="flex items-center gap-2">
+                                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-zinc-200">
+                                          <div
+                                            className={cn(
+                                              "h-full rounded-full transition-all",
+                                              storagePct > 85 ? "bg-rose-500" : "bg-emerald-500",
+                                            )}
+                                            style={{ width: `${storagePct}%` }}
+                                          />
+                                        </div>
+                                        <span className="text-[11px] font-medium text-muted">
+                                          {formatGb(s.storage_bytes)} / {s.storage_limit_gb} GB
+                                        </span>
+                                      </div>
+                                    </div>
+                                  </td>
 
-                              <Button
-                                size="sm"
-                                variant={s.plan_status === "suspended" ? "primary" : "outline"}
-                                disabled={isBusy}
-                                onClick={() =>
-                                  void updateStudio(
-                                    s.email,
-                                    {
-                                      plan_status:
-                                        s.plan_status === "suspended" ? "active" : "suspended",
-                                    },
-                                    s.plan_status === "suspended"
-                                      ? "Studio activated"
-                                      : "Studio blocked",
-                                    s.email,
-                                  )
-                                }
-                                icon={
-                                  s.plan_status === "suspended" ? (
-                                    <ShieldCheck className="h-3.5 w-3.5" />
-                                  ) : (
-                                    <ShieldAlert className="h-3.5 w-3.5 text-rose-600" />
-                                  )
-                                }
-                              >
-                                {s.plan_status === "suspended" ? "Activate" : "Block"}
-                              </Button>
+                                  <td className="px-4 py-3.5 whitespace-nowrap text-xs text-muted">
+                                    <span className="inline-flex items-center gap-1">
+                                      <Clock className="h-3.5 w-3.5" />
+                                      {s.expires_at
+                                        ? new Date(s.expires_at).toLocaleDateString()
+                                        : "No expiry"}
+                                    </span>
+                                  </td>
 
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                disabled={isBusy}
-                                onClick={() => setConfirmState({ kind: "delete_studio", studio: s })}
-                                aria-label={`Delete ${s.email}`}
-                              >
-                                <Trash2 className="h-3.5 w-3.5 text-rose-600" />
-                              </Button>
-                            </div>
-                          </div>
-                        </Card>
-                      );
-                    })
+                                  <td className="px-4 py-3.5 whitespace-nowrap">
+                                    <span
+                                      className={cn(
+                                        "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
+                                        s.plan_status === "suspended"
+                                          ? "bg-rose-50 text-rose-700 ring-1 ring-rose-200"
+                                          : expired
+                                          ? "bg-amber-50 text-amber-800 ring-1 ring-amber-200"
+                                          : "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200",
+                                      )}
+                                    >
+                                      {s.plan_status === "suspended"
+                                        ? "Blocked"
+                                        : expired
+                                        ? "Expired"
+                                        : "Active"}
+                                    </span>
+                                  </td>
+
+                                  <td className="px-5 py-3.5 text-right">
+                                    <div className="inline-flex items-center justify-end gap-1.5">
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        disabled={isBusy}
+                                        onClick={() => openManageModal(s)}
+                                        icon={<Sliders className="h-3.5 w-3.5" />}
+                                      >
+                                        Manage
+                                      </Button>
+                                      <Button
+                                        size="sm"
+                                        variant={s.plan_status === "suspended" ? "primary" : "outline"}
+                                        disabled={isBusy}
+                                        onClick={() =>
+                                          void updateStudio(
+                                            s.email,
+                                            {
+                                              plan_status:
+                                                s.plan_status === "suspended" ? "active" : "suspended",
+                                            },
+                                            s.plan_status === "suspended"
+                                              ? "Studio activated"
+                                              : "Studio blocked",
+                                            s.email,
+                                          )
+                                        }
+                                        icon={
+                                          s.plan_status === "suspended" ? (
+                                            <ShieldCheck className="h-3.5 w-3.5" />
+                                          ) : (
+                                            <ShieldAlert className="h-3.5 w-3.5 text-rose-600" />
+                                          )
+                                        }
+                                      >
+                                        {s.plan_status === "suspended" ? "Activate" : "Block"}
+                                      </Button>
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        disabled={isBusy}
+                                        onClick={() =>
+                                          setConfirmState({ kind: "delete_studio", studio: s })
+                                        }
+                                        aria-label={`Delete ${s.email}`}
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5 text-rose-600" />
+                                      </Button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </Card>
                   )}
                 </div>
               )}

@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { BarChart3, ChevronDown, ImageIcon } from "lucide-react";
+import { BarChart3, ImageIcon } from "lucide-react";
+import { Select } from "@/components/ui/primitives";
 import { cn, formatNumber } from "@/lib/format";
 
 export type AnalyticsRange = "7d" | "14d" | "30d" | "90d" | "all";
@@ -140,19 +141,19 @@ export function PhotoAnalytics({ photosTotal = 0, timeline = [], className }: Ph
         </div>
 
         {/* Filter Dropdown */}
-        <div className="relative">
-          <select
+        <div className="w-36">
+          <Select
             value={range}
             onChange={(e) => setRange(e.target.value as AnalyticsRange)}
-            className="appearance-none cursor-pointer rounded-full border border-line bg-surface/90 py-1 pl-3 pr-8 text-xs font-semibold text-ink shadow-2xs hover:border-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+            aria-label="Analytics range"
+            className="h-8 rounded-full py-1 text-xs font-semibold"
           >
             <option value="7d">Last 7 days</option>
             <option value="14d">Last 14 days</option>
             <option value="30d">Last 30 days</option>
             <option value="90d">Last 3 months</option>
             <option value="all">All time</option>
-          </select>
-          <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+          </Select>
         </div>
       </div>
 

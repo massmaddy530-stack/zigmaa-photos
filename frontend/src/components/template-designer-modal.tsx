@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { Button } from "./ui/button";
 import { Modal } from "./ui/modal";
+import { Select } from "./ui/primitives";
 import { useToast } from "./ui/toast";
 import {
   EVENT_TEMPLATES,
@@ -396,10 +397,10 @@ export function TemplateDesignerModal({
               {/* Font Family Selection */}
               <div>
                 <span className="text-[10px] font-medium text-muted block mb-1">Font Family</span>
-                <select
+                <Select
                   value={fontFamily}
                   onChange={(e) => setFontFamily(e.target.value as SupportedFontFamily)}
-                  className="w-full rounded-lg border border-line bg-surface px-3 py-1.5 text-xs text-ink focus:outline-none focus:ring-1 focus:ring-brand-500 cursor-pointer"
+                  className="h-9 text-xs"
                 >
                   <optgroup label="Luxury Classical Serifs">
                     <option value="Playfair Display">Playfair Display (Classic Luxury Wedding Serif)</option>
@@ -422,7 +423,7 @@ export function TemplateDesignerModal({
                   <optgroup label="Modern Sans-Serif">
                     <option value="Montserrat">Montserrat (Clean Minimalist Sans)</option>
                   </optgroup>
-                </select>
+                </Select>
               </div>
 
               {/* Font Sizing Sliders */}

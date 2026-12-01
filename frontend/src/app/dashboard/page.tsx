@@ -109,14 +109,14 @@ export default function DashboardPage() {
       {/* Events Section (Search, Grid, Pagination) */}
       <section aria-label="Events List" className="border-t border-line pt-6">
         <Suspense>
-          <EventsList />
+          <EventsList onMutated={overview.reload} />
         </Suspense>
       </section>
     </div>
   );
 }
 
-function EventsList() {
+function EventsList({ onMutated }: { onMutated?: () => void }) {
   const [q, setQ] = useState("");
   const [offset, setOffset] = useState(0);
   const dq = useDebounced(q.trim(), 300);
@@ -211,7 +211,14 @@ function EventsList() {
         <div className={cn("space-y-5 transition-opacity", events.loading && "opacity-60")}>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {data.items.map((e) => (
-              <EventCard key={e.id} event={e} onDeleted={events.reload} />
+              <EventCard
+                key={e.id}
+                event={e}
+                onDeleted={() => {
+                  events.reload();
+                  onMutated?.();
+                }}
+              />
             ))}
           </div>
           <Pagination
