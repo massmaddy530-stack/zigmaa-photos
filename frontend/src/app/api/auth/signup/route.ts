@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { listPlansFromDb, updateStudioPlanInDb } from "@/lib/auth/db";
 import { hashPassword } from "@/lib/auth/password";
 import { createSessionToken } from "@/lib/auth/session";
 import { isEmailRegisteredAsync, saveUserAsync, type StoredUser } from "@/lib/auth/user-store";
@@ -65,6 +66,16 @@ export async function POST(req: NextRequest) {
     };
 
     await saveUserAsync(newUser);
+    const plans = await listPlansFromDb();
+    const trialPlan = plans.find((p) => p.id === "trial");
+    const validityDays = trialPlan?.validity_days || 1;
+    await updateStudioPlanInDb(email, {
+      plan: "trial",
+      plan_status: "active",
+      storage_limit_gb: trialPlan?.storage_limit_gb || 10,
+      max_events: trialPlan?.max_events || 2,
+      expires_at: Date.now() + validityDays * 24 * 60 * 60 * 1000,
+    });
 
     const res = NextResponse.json(
       { ok: true, message: "Account created successfully!" },

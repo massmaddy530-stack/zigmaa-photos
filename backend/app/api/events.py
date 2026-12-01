@@ -227,27 +227,50 @@ async def event_status(event_id: uuid.UUID, session: SessionDep, storage: Storag
     )
 
 
-async def compute_storage_overview(session: SessionDep, settings: SettingsDep) -> StorageOverviewOut:
-    photo_bytes = (await session.execute(
-        select(func.coalesce(func.sum(Photo.size_bytes), 0)).join(Event, Photo.event_id == Event.id)
-    )).scalar_one()
-    deriv_bytes = (await session.execute(
-        select(func.coalesce(func.sum(PhotoWatermarkDerivative.size_bytes), 0)).join(Event, PhotoWatermarkDerivative.event_id == Event.id)
-    )).scalar_one()
-    photo_count = (await session.execute(
-        select(func.count(Photo.id)).join(Event, Photo.event_id == Event.id)
-    )).scalar_one()
+async def compute_storage_overview(
+    session: SessionDep,
+    settings: SettingsDep,
+    owner_email: str | None = None,
+) -> StorageOverviewOut:
+    clean_email = owner_email.strip().lower() if owner_email and owner_email.strip() else None
+
+    photo_stmt = select(func.coalesce(func.sum(Photo.size_bytes), 0)).join(Event, Photo.event_id == Event.id)
+    deriv_stmt = select(func.coalesce(func.sum(PhotoWatermarkDerivative.size_bytes), 0)).join(Event, PhotoWatermarkDerivative.event_id == Event.id)
+    count_stmt = select(func.count(Photo.id)).join(Event, Photo.event_id == Event.id)
+
+    if clean_email:
+        photo_stmt = photo_stmt.where(func.lower(Event.owner_email) == clean_email)
+        deriv_stmt = deriv_stmt.where(func.lower(Event.owner_email) == clean_email)
+        count_stmt = count_stmt.where(func.lower(Event.owner_email) == clean_email)
+
+    photo_bytes = (await session.execute(photo_stmt)).scalar_one()
+    deriv_bytes = (await session.execute(deriv_stmt)).scalar_one()
+    photo_count = (await session.execute(count_stmt)).scalar_one()
     variant_bytes = photo_count * 250_000  # thumbnail & preview estimates
     real_db_bytes = int(photo_bytes + deriv_bytes + variant_bytes)
 
-    if settings.storage_backend == "local" and settings.local_storage_dir.is_dir():
+    if not clean_email and settings.storage_backend == "local" and settings.local_storage_dir.is_dir():
         disk_bytes = sum(f.stat().st_size for f in settings.local_storage_dir.rglob("*") if f.is_file())
         real_db_bytes = max(real_db_bytes, disk_bytes)
 
     total_gb = float(settings.storage_quota_gb or 10.0)
+    if clean_email:
+        try:
+            from sqlalchemy import text as sa_text
+            row = (
+                await session.execute(
+                    sa_text("SELECT storage_limit_gb FROM public.users WHERE LOWER(email) = LOWER(:em) LIMIT 1"),
+                    {"em": clean_email},
+                )
+            ).first()
+            if row and row[0]:
+                total_gb = float(row[0])
+        except Exception:
+            pass
+
     quota_bytes = int(total_gb * (1024**3))
 
-    if settings.storage_used_gb is not None:
+    if not clean_email and settings.storage_used_gb is not None:
         used_bytes = int(float(settings.storage_used_gb) * (1024**3)) + real_db_bytes
     else:
         used_bytes = real_db_bytes
@@ -257,7 +280,7 @@ async def compute_storage_overview(session: SessionDep, settings: SettingsDep) -
     available_gb = round(available_bytes / (1024**3), 2)
     used_percent = round((used_bytes / quota_bytes) * 100, 2) if quota_bytes > 0 else 0.0
 
-    provider_name = "Cloudflare R2"
+    provider_name = "Cloud Storage"
 
     return StorageOverviewOut(
         used_bytes=used_bytes,
@@ -271,8 +294,12 @@ async def compute_storage_overview(session: SessionDep, settings: SettingsDep) -
 
 
 @router.get("/dashboard/storage", response_model=StorageOverviewOut, tags=["dashboard"])
-async def storage_overview_endpoint(session: SessionDep, settings: SettingsDep) -> StorageOverviewOut:
-    return await compute_storage_overview(session, settings)
+async def storage_overview_endpoint(
+    session: SessionDep,
+    settings: SettingsDep,
+    x_user_email: Annotated[str | None, Header()] = None,
+) -> StorageOverviewOut:
+    return await compute_storage_overview(session, settings, owner_email=x_user_email)
 
 
 @router.get("/dashboard/overview", response_model=OverviewOut, tags=["dashboard"])
@@ -306,7 +333,7 @@ async def overview(
     def n(s: PhotoStatus) -> int:
         return int(by_status.get(s, 0) or by_status.get(s.value, 0))
 
-    storage_info = await compute_storage_overview(session, settings)
+    storage_info = await compute_storage_overview(session, settings, owner_email=x_user_email)
 
     return OverviewOut(
         events=events, active_events=active, photos=sum(int(v) for v in by_status.values()),

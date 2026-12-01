@@ -4,9 +4,11 @@ import {
   listPlansFromDb,
   listStudiosFromDb,
   SUPERADMIN_EMAIL,
+  syncKnownStudiosToDb,
   updatePlanInDb,
   updateStudioPlanInDb,
 } from "@/lib/auth/db";
+import { getAllUsers } from "@/lib/auth/user-store";
 import { hasCsrfHeader, isSameOrigin } from "@/lib/auth/request";
 import { verifyMiddlewareSession, verifySessionToken } from "@/lib/auth/session";
 import { API_BASE_URL, authConfig, SESSION_COOKIE, SESSION_MAX_AGE_S } from "@/lib/server-config";
@@ -52,8 +54,7 @@ export async function GET(req: NextRequest) {
   const auth = await resolveSuperAdmin(req);
   if (!auth.ok) return auth.res;
 
-  const [studios, plans, backendRes] = await Promise.all([
-    listStudiosFromDb(),
+  const [plans, backendRes] = await Promise.all([
     listPlansFromDb(),
     fetch(`${API_BASE_URL}/api/v1/superadmin/overview`, {
       headers: {
@@ -65,9 +66,17 @@ export async function GET(req: NextRequest) {
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null),
   ]);
+  const knownUsers = getAllUsers();
 
   const byStudio: Record<string, { events_count: number; photos_count: number; storage_bytes: number }> =
     backendRes?.by_studio ?? {};
+
+  const eventOwners = Object.keys(byStudio)
+    .filter((em) => em && em !== "unassigned" && em !== SUPERADMIN_EMAIL && em.includes("@"))
+    .map((em) => ({ id: `usr_${em}`, email: em, name: em.split("@")[0], role: "user" }));
+
+  await syncKnownStudiosToDb([...knownUsers, ...eventOwners]);
+  const studios = await listStudiosFromDb();
 
   const mergedStudios = studios.map((s) => {
     const usage = byStudio[s.email] ?? { events_count: 0, photos_count: 0, storage_bytes: 0 };

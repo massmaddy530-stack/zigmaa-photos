@@ -35,7 +35,7 @@ export function StorageOverview({ initialData, className, compact = false }: Sto
     used_gb: 0,
     available_gb: 10,
     total_gb: 10,
-    provider: "Cloudflare R2",
+    provider: "Cloud Storage",
   };
 
   const usedDisplay = formatStorageSize(data.used_bytes);
@@ -78,7 +78,7 @@ export function StorageOverview({ initialData, className, compact = false }: Sto
         <div className="flex items-center gap-1.5">
           <span className="inline-flex items-center gap-1 rounded-full bg-red-50 dark:bg-red-950/40 border border-red-200/50 dark:border-red-800/40 px-2 py-0.5 text-[11px] font-semibold text-[#e50914]">
             <Cloud className="h-3 w-3" />
-            Cloudflare R2 (10 GB Free Tier)
+            {data.total_gb} GB Plan
           </span>
           <button
             type="button"

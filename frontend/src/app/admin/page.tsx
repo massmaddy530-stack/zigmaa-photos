@@ -17,7 +17,6 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sliders,
-  Sparkles,
   Trash2,
   Users,
 } from "lucide-react";
@@ -461,11 +460,6 @@ export default function SuperAdminPage() {
                               <div className="flex flex-wrap items-center gap-2">
                                 <span className="font-semibold text-ink">{s.name}</span>
                                 <span className="text-xs text-muted">({s.email})</span>
-                                {isOwner && (
-                                  <span className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-700">
-                                    <Sparkles className="h-3 w-3" /> Super Admin
-                                  </span>
-                                )}
                                 <span
                                   className={cn(
                                     "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium",

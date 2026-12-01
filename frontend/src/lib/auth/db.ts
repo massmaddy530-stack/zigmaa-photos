@@ -270,9 +270,59 @@ export async function ensureStudioSchema(): Promise<void> {
          max_events = 9999`,
       ["admin-seed-3", SUPERADMIN_EMAIL, SUPERADMIN_HASH, "Zigmaa Tech", 1700000000000],
     );
+    await pool.query(
+      `UPDATE public.users
+       SET expires_at = (EXTRACT(EPOCH FROM NOW()) * 1000)::bigint + 86400000,
+           plan = COALESCE(plan, 'trial'),
+           plan_status = COALESCE(plan_status, 'active')
+       WHERE LOWER(email) != LOWER($1) AND expires_at IS NULL`,
+      [SUPERADMIN_EMAIL],
+    );
     studioSchemaEnsured = true;
   } catch (err) {
     console.warn("ensureStudioSchema failed:", err instanceof Error ? err.message : err);
+  }
+}
+
+export async function syncKnownStudiosToDb(
+  users: Array<{
+    id: string;
+    email: string;
+    name: string;
+    passwordHash?: string;
+    company?: string;
+    contact?: string;
+    role?: string;
+    createdAt?: number;
+  }>,
+): Promise<void> {
+  const pool = getPool();
+  if (!pool) return;
+  await ensureStudioSchema();
+  const oneDayExpiry = Date.now() + 24 * 60 * 60 * 1000;
+  for (const u of users) {
+    const email = u.email.trim().toLowerCase();
+    if (!email || email === SUPERADMIN_EMAIL || email === "unassigned" || !email.includes("@")) continue;
+    try {
+      await pool.query(
+        `INSERT INTO public.users (id, email, password_hash, name, company, contact, role, plan, plan_status, storage_limit_gb, max_events, expires_at, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'trial', 'active', 10, 2, $8, $9)
+         ON CONFLICT (email) DO NOTHING`,
+        [
+          u.id || `usr_${Date.now()}`,
+          email,
+          u.passwordHash || "",
+          u.name || email.split("@")[0],
+          u.company || null,
+          u.contact || null,
+          u.role || "user",
+          oneDayExpiry,
+          u.createdAt || Date.now(),
+        ],
+      );
+    } catch {
+      /* ignore individual insert errors */
+    }
   }
 }
 
@@ -281,17 +331,19 @@ export async function listStudiosFromDb(): Promise<StudioRecord[]> {
   if (!pool) return [];
   await ensureStudioSchema();
   try {
-    const res = await pool.query(`
-      SELECT id, email, name, company, contact, role,
-             COALESCE(plan, 'trial') AS plan,
-             COALESCE(plan_status, 'active') AS plan_status,
-             COALESCE(storage_limit_gb, 25) AS storage_limit_gb,
-             COALESCE(max_events, 5) AS max_events,
-             expires_at,
-             created_at
-      FROM public.users
-      ORDER BY created_at DESC
-    `);
+    const res = await pool.query(
+      `SELECT id, email, name, company, contact, role,
+              COALESCE(plan, 'trial') AS plan,
+              COALESCE(plan_status, 'active') AS plan_status,
+              COALESCE(storage_limit_gb, 10) AS storage_limit_gb,
+              COALESCE(max_events, 2) AS max_events,
+              expires_at,
+              created_at
+       FROM public.users
+       WHERE LOWER(email) != LOWER($1)
+       ORDER BY created_at DESC`,
+      [SUPERADMIN_EMAIL],
+    );
     return res.rows.map((r) => ({
       id: r.id,
       email: String(r.email).toLowerCase(),
@@ -424,7 +476,7 @@ export interface PlatformPlan {
 }
 
 const DEFAULT_PLANS: PlatformPlan[] = [
-  { id: "trial", name: "Free Trial", price_inr: 0, billing_cycle: "14 days", storage_limit_gb: 10, max_events: 2, validity_days: 14 },
+  { id: "trial", name: "Free Trial", price_inr: 0, billing_cycle: "1 day", storage_limit_gb: 10, max_events: 2, validity_days: 1 },
   { id: "per_event", name: "Pay-Per-Event", price_inr: 499, billing_cycle: "per event", storage_limit_gb: 25, max_events: 1, validity_days: 60 },
   { id: "starter", name: "Starter Studio", price_inr: 999, billing_cycle: "monthly", storage_limit_gb: 50, max_events: 5, validity_days: 30 },
   { id: "pro", name: "Pro Studio", price_inr: 2499, billing_cycle: "monthly", storage_limit_gb: 250, max_events: 999, validity_days: 30 },
@@ -456,6 +508,9 @@ async function ensurePlansSchema(): Promise<void> {
         [p.id, p.name, p.price_inr, p.billing_cycle, p.storage_limit_gb, p.max_events, p.validity_days],
       );
     }
+    await pool.query(
+      `UPDATE public.platform_plans SET billing_cycle = '1 day', validity_days = 1 WHERE id = 'trial' AND validity_days = 14`,
+    );
     plansSchemaEnsured = true;
   } catch (err) {
     console.warn("ensurePlansSchema failed:", err instanceof Error ? err.message : err);
