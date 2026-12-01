@@ -11,6 +11,7 @@ import {
   HardDrive,
   Images,
   IndianRupee,
+  LayoutDashboard,
   RefreshCw,
   Save,
   Search,
@@ -23,6 +24,7 @@ import {
 
 import { AppShell, PageHeader } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog, Modal } from "@/components/ui/modal";
 import { Card, CardHeader, Field, Input, Select, Skeleton } from "@/components/ui/primitives";
 import { Alert, EmptyState } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
@@ -87,6 +89,14 @@ interface SuperAdminPayload {
   events: AdminEventRow[];
 }
 
+type AdminSection = "overview" | "studios" | "events" | "plans";
+
+type ConfirmState =
+  | { kind: "delete_studio"; studio: StudioRow }
+  | { kind: "delete_event"; event: AdminEventRow }
+  | { kind: "cleanup_expired" }
+  | null;
+
 function formatGb(bytes: number): string {
   const gb = bytes / (1024 ** 3);
   if (gb >= 1) return `${gb.toFixed(2)} GB`;
@@ -106,16 +116,20 @@ export default function SuperAdminPage() {
   const [loading, setLoading] = React.useState(true);
   const [forbidden, setForbidden] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const [tab, setTab] = React.useState<"studios" | "events" | "plans">("studios");
+  const [section, setSection] = React.useState<AdminSection>("overview");
   const [busyKey, setBusyKey] = React.useState<string | null>(null);
   const [cleaning, setCleaning] = React.useState(false);
   const [studioQuery, setStudioQuery] = React.useState("");
   const [eventQuery, setEventQuery] = React.useState("");
+  const [confirmState, setConfirmState] = React.useState<ConfirmState>(null);
 
-  // Custom limits editor
+  // Studio Manage Modal (Plan, Storage GB, Max Events, Manual Validity Days/Months/Years)
   const [editingStudio, setEditingStudio] = React.useState<StudioRow | null>(null);
-  const [customStorageGb, setCustomStorageGb] = React.useState(50);
-  const [customMaxEvents, setCustomMaxEvents] = React.useState(5);
+  const [editPlan, setEditPlan] = React.useState("trial");
+  const [customStorageGb, setCustomStorageGb] = React.useState(10);
+  const [customMaxEvents, setCustomMaxEvents] = React.useState(2);
+  const [validityAmount, setValidityAmount] = React.useState(30);
+  const [validityUnit, setValidityUnit] = React.useState<"days" | "months" | "years" | "keep" | "none">("keep");
 
   // Editable plans state
   const [planDrafts, setPlanDrafts] = React.useState<PlatformPlan[]>([]);
@@ -147,10 +161,20 @@ export default function SuperAdminPage() {
     void loadData();
   }, [loadData]);
 
+  const openManageModal = (s: StudioRow) => {
+    setEditingStudio(s);
+    setEditPlan(s.plan);
+    setCustomStorageGb(s.storage_limit_gb);
+    setCustomMaxEvents(s.max_events);
+    setValidityAmount(30);
+    setValidityUnit("keep");
+  };
+
   const updateStudio = async (
     email: string,
     payload: Record<string, unknown>,
-    successMsg: string,
+    successTitle: string,
+    successDesc?: string,
   ) => {
     setBusyKey(email);
     try {
@@ -163,7 +187,7 @@ export default function SuperAdminPage() {
         const err = await res.json().catch(() => ({}));
         throw new Error(err.error || "Update failed");
       }
-      toast.success(successMsg);
+      toast.success(successTitle, successDesc);
       setEditingStudio(null);
       await loadData();
     } catch (err) {
@@ -173,63 +197,99 @@ export default function SuperAdminPage() {
     }
   };
 
-  const deleteStudio = async (studio: StudioRow) => {
-    if (!confirm(`Delete studio account "${studio.name}" (${studio.email}) from Zigmaa Moments?`)) {
+  const handleSaveStudioModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingStudio) return;
+    const payload: Record<string, unknown> = {
+      plan: editPlan,
+      applyPreset: false,
+      storage_limit_gb: Math.max(1, customStorageGb),
+      max_events: Math.max(1, customMaxEvents),
+    };
+
+    if (validityUnit === "none") {
+      payload.expires_at = null;
+    } else if (validityUnit !== "keep" && validityAmount > 0) {
+      const multiplier =
+        validityUnit === "years" ? 365 : validityUnit === "months" ? 30 : 1;
+      const days = Math.max(1, Math.round(validityAmount * multiplier));
+      payload.expires_at = Date.now() + days * 24 * 60 * 60 * 1000;
+      payload.plan_status = "active";
+    }
+
+    await updateStudio(
+      editingStudio.email,
+      payload,
+      "Studio settings updated",
+      `Saved plan, storage limit (${customStorageGb} GB), and validity for ${editingStudio.email}.`,
+    );
+  };
+
+  const executeConfirm = async () => {
+    if (!confirmState) return;
+    if (confirmState.kind === "delete_studio") {
+      const studio = confirmState.studio;
+      setBusyKey(studio.email);
+      try {
+        const res = await fetch(
+          `/api/superadmin?studioEmail=${encodeURIComponent(studio.email)}`,
+          { method: "DELETE", headers: { ...CSRF_HEADER } },
+        );
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.error || "Delete failed");
+        }
+        toast.success("Studio deleted", `${studio.email} was removed from the platform.`);
+        setConfirmState(null);
+        await loadData();
+      } catch (err) {
+        toast.error("Delete failed", errorMessage(err));
+      } finally {
+        setBusyKey(null);
+      }
       return;
     }
-    setBusyKey(studio.email);
-    try {
-      const res = await fetch(
-        `/api/superadmin?studioEmail=${encodeURIComponent(studio.email)}`,
-        { method: "DELETE", headers: { ...CSRF_HEADER } },
-      );
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || "Delete failed");
+
+    if (confirmState.kind === "delete_event") {
+      const ev = confirmState.event;
+      setBusyKey(ev.id);
+      try {
+        const res = await fetch(`/api/superadmin?eventId=${encodeURIComponent(ev.id)}`, {
+          method: "DELETE",
+          headers: { ...CSRF_HEADER },
+        });
+        if (!res.ok) throw new Error("Delete failed");
+        toast.success("Event deleted", `"${ev.name}" and its photos were removed.`);
+        setConfirmState(null);
+        await loadData();
+      } catch (err) {
+        toast.error("Delete failed", errorMessage(err));
+      } finally {
+        setBusyKey(null);
       }
-      toast.success(`Deleted ${studio.email}`);
-      await loadData();
-    } catch (err) {
-      toast.error("Delete failed", errorMessage(err));
-    } finally {
-      setBusyKey(null);
+      return;
     }
-  };
 
-  const deleteEvent = async (ev: AdminEventRow) => {
-    if (!confirm(`Delete "${ev.name}" and all its ${ev.photo_count} photos permanently?`)) return;
-    setBusyKey(ev.id);
-    try {
-      const res = await fetch(`/api/superadmin?eventId=${encodeURIComponent(ev.id)}`, {
-        method: "DELETE",
-        headers: { ...CSRF_HEADER },
-      });
-      if (!res.ok) throw new Error("Delete failed");
-      toast.success(`Deleted "${ev.name}"`);
-      await loadData();
-    } catch (err) {
-      toast.error("Delete failed", errorMessage(err));
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const cleanupExpired = async () => {
-    if (!confirm("Delete all expired events and free up Cloudflare R2 storage?")) return;
-    setCleaning(true);
-    try {
-      const res = await fetch("/api/superadmin", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...CSRF_HEADER },
-        body: JSON.stringify({ action: "cleanup_expired" }),
-      });
-      const json = await res.json().catch(() => ({ deleted_events: 0 }));
-      toast.success(`Cleaned ${json.deleted_events || 0} expired event(s)`);
-      await loadData();
-    } catch (err) {
-      toast.error("Cleanup failed", errorMessage(err));
-    } finally {
-      setCleaning(false);
+    if (confirmState.kind === "cleanup_expired") {
+      setCleaning(true);
+      try {
+        const res = await fetch("/api/superadmin", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...CSRF_HEADER },
+          body: JSON.stringify({ action: "cleanup_expired" }),
+        });
+        const json = await res.json().catch(() => ({ deleted_events: 0 }));
+        toast.success(
+          "Expired events cleaned",
+          `Removed ${json.deleted_events || 0} expired event(s).`,
+        );
+        setConfirmState(null);
+        await loadData();
+      } catch (err) {
+        toast.error("Cleanup failed", errorMessage(err));
+      } finally {
+        setCleaning(false);
+      }
     }
   };
 
@@ -242,7 +302,7 @@ export default function SuperAdminPage() {
         body: JSON.stringify(plan),
       });
       if (!res.ok) throw new Error("Could not save plan");
-      toast.success(`Saved "${plan.name}" plan`);
+      toast.success("Plan updated", `Saved "${plan.name}" pricing & limits.`);
       await loadData();
     } catch (err) {
       toast.error("Save failed", errorMessage(err));
@@ -286,6 +346,18 @@ export default function SuperAdminPage() {
     ? data.studios.filter((s) => s.plan_status === "suspended" || (s.expires_at && s.expires_at < now)).length
     : 0;
 
+  const navItems: Array<{
+    id: AdminSection;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    badge?: number;
+  }> = [
+    { id: "overview", label: "Overview", icon: LayoutDashboard },
+    { id: "studios", label: "Studios & Users", icon: Building2, badge: data?.studios.length },
+    { id: "events", label: "Events & Cleanup", icon: CalendarDays, badge: data?.events.length },
+    { id: "plans", label: "Plans & Billing", icon: CreditCard },
+  ];
+
   return (
     <AppShell>
       {forbidden ? (
@@ -310,7 +382,7 @@ export default function SuperAdminPage() {
               </Link>
             }
             title="Zigmaa Moments — Super Admin"
-            description="Manage studios, subscriptions, R2 storage cleanup, and pricing plans."
+            description="Owner control center for studios, subscriptions, storage limits, and pricing plans."
             actions={
               <Button
                 variant="outline"
@@ -326,8 +398,7 @@ export default function SuperAdminPage() {
 
           {data && !data.backendOk && (
             <Alert tone="warning" title="Backend needs restart">
-              Restart <code>zigmaa-backend</code> on KVM 2 (`systemctl restart zigmaa-backend`) so
-              platform events and R2 storage totals load live.
+              Restart <code>zigmaa-backend</code> on KVM 2 so platform events and storage totals load live.
             </Alert>
           )}
 
@@ -340,169 +411,218 @@ export default function SuperAdminPage() {
               ))}
             </div>
           ) : data ? (
-            <>
-              {/* 1. Platform Overview (4 Cards) */}
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <Card className="p-5">
-                  <div className="flex items-center justify-between text-xs font-medium text-muted">
-                    <span>Total Studios</span>
-                    <Users className="h-4 w-4 text-brand-600" />
-                  </div>
-                  <div className="mt-2 text-2xl font-bold text-ink">
-                    {formatNumber(data.studios.length)}
-                  </div>
-                  <div className="mt-1 text-xs text-muted">
-                    {activeStudiosCount} active · {trialStudiosCount} trial · {expiredOrSuspendedCount}{" "}
-                    expired/blocked
-                  </div>
-                </Card>
-
-                <Card className="p-5">
-                  <div className="flex items-center justify-between text-xs font-medium text-muted">
-                    <span>Total Events & Photos</span>
-                    <Images className="h-4 w-4 text-sky-600" />
-                  </div>
-                  <div className="mt-2 text-2xl font-bold text-ink">
-                    {formatNumber(data.totals.events)} events
-                  </div>
-                  <div className="mt-1 text-xs text-muted">
-                    {formatNumber(data.totals.photos)} photos · {formatNumber(data.totals.faces)} faces
-                  </div>
-                </Card>
-
-                <Card className="p-5">
-                  <div className="flex items-center justify-between text-xs font-medium text-muted">
-                    <span>Total R2 Storage Used</span>
-                    <HardDrive className="h-4 w-4 text-emerald-600" />
-                  </div>
-                  <div className="mt-2 text-2xl font-bold text-ink">
-                    {formatGb(data.totals.storage_bytes)}
-                  </div>
-                  <div className="mt-1 text-xs text-muted">
-                    Est. R2 cost: ~₹{estimateR2CostInr(data.totals.storage_bytes)}/mo (10 GB free)
-                  </div>
-                </Card>
-
-                <Card className="p-5">
-                  <div className="flex items-center justify-between text-xs font-medium text-muted">
-                    <span>Revenue & Renewals</span>
-                    <IndianRupee className="h-4 w-4 text-amber-600" />
-                  </div>
-                  <div className="mt-2 text-2xl font-bold text-ink">
-                    ₹{formatNumber(data.revenue.estimatedMrrInr)}/mo
-                  </div>
-                  <div className="mt-1 text-xs text-muted">
-                    {data.revenue.activePaidCount} paid · {data.revenue.expiringSoonCount} expiring
-                    soon
-                  </div>
-                </Card>
-              </div>
-
-              {/* Navigation Tabs (Studios, Events Cleanup, Plans & Billing) */}
-              <div className="flex flex-wrap gap-2 border-b border-line pb-3">
-                <Button
-                  size="sm"
-                  variant={tab === "studios" ? "primary" : "outline"}
-                  onClick={() => setTab("studios")}
-                  icon={<Building2 className="h-4 w-4" />}
-                >
-                  Studios & Users ({data.studios.length})
-                </Button>
-                <Button
-                  size="sm"
-                  variant={tab === "events" ? "primary" : "outline"}
-                  onClick={() => setTab("events")}
-                  icon={<CalendarDays className="h-4 w-4" />}
-                >
-                  All Events & Cleanup ({data.events.length})
-                </Button>
-                <Button
-                  size="sm"
-                  variant={tab === "plans" ? "primary" : "outline"}
-                  onClick={() => setTab("plans")}
-                  icon={<CreditCard className="h-4 w-4" />}
-                >
-                  Plans & Billing
-                </Button>
-              </div>
-
-              {/* 2. Studios / Users Management */}
-              {tab === "studios" && (
-                <div className="space-y-4">
-                  <div className="relative max-w-sm">
-                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
-                    <Input
-                      type="search"
-                      placeholder="Search studio name, email, or plan"
-                      value={studioQuery}
-                      onChange={(e) => setStudioQuery(e.target.value)}
-                      className="pl-9 text-xs"
-                    />
-                  </div>
-
-                  {filteredStudios.length === 0 ? (
-                    <Card>
-                      <EmptyState
-                        icon={<Users className="h-6 w-6 text-muted" />}
-                        title="No studios found"
-                        description="Signed-up studio accounts will appear here."
-                      />
-                    </Card>
-                  ) : (
-                    filteredStudios.map((s) => {
-                      const isOwner = s.email === "zigmaatech@gmail.com";
-                      const isBusy = busyKey === s.email;
-                      const expired = s.expires_at ? s.expires_at < Date.now() : false;
+            <div className="grid items-start gap-6 lg:grid-cols-12">
+              {/* Sidebar Navigation */}
+              <aside className="lg:col-span-3 lg:sticky lg:top-20">
+                <Card className="p-2">
+                  <nav className="flex gap-1.5 overflow-x-auto lg:flex-col">
+                    {navItems.map((item) => {
+                      const Icon = item.icon;
+                      const active = section === item.id;
                       return (
-                        <Card key={s.email} className="p-4 sm:p-5">
-                          <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
-                            <div className="min-w-0 space-y-1.5">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="font-semibold text-ink">{s.name}</span>
-                                <span className="text-xs text-muted">({s.email})</span>
-                                <span
-                                  className={cn(
-                                    "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium",
-                                    s.plan_status === "suspended"
-                                      ? "bg-rose-50 text-rose-700"
-                                      : expired
-                                      ? "bg-amber-50 text-amber-800"
-                                      : "bg-emerald-50 text-emerald-700",
-                                  )}
-                                >
-                                  {s.plan_status === "suspended"
-                                    ? "Blocked"
-                                    : expired
-                                    ? "Expired"
-                                    : "Active"}
-                                </span>
-                              </div>
-                              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
-                                <span>
-                                  Plan: <strong className="uppercase text-ink">{s.plan}</strong>
-                                </span>
-                                <span>
-                                  Events: <strong className="text-ink">{s.events_count}</strong> /{" "}
-                                  {s.max_events}
-                                </span>
-                                <span>
-                                  Photos: <strong className="text-ink">{s.photos_count}</strong>
-                                </span>
-                                <span>
-                                  Storage:{" "}
-                                  <strong className="text-ink">{formatGb(s.storage_bytes)}</strong> /{" "}
-                                  {s.storage_limit_gb} GB
-                                </span>
-                                <span className="inline-flex items-center gap-1">
-                                  <Clock className="h-3 w-3" />
-                                  {s.expires_at
-                                    ? `Expires ${new Date(s.expires_at).toLocaleDateString()}`
-                                    : "No expiry"}
-                                </span>
-                              </div>
-                            </div>
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => setSection(item.id)}
+                          className={cn(
+                            "flex shrink-0 items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition-colors",
+                            active
+                              ? "bg-brand-600 text-white shadow-sm"
+                              : "text-ink/80 hover:bg-canvas hover:text-ink",
+                          )}
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <Icon className="h-4 w-4 shrink-0" />
+                            <span>{item.label}</span>
+                          </span>
+                          {item.badge !== undefined && (
+                            <span
+                              className={cn(
+                                "rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                                active
+                                  ? "bg-white/20 text-white"
+                                  : "bg-canvas text-muted",
+                              )}
+                            >
+                              {item.badge}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </nav>
+                </Card>
+              </aside>
 
-                            {!isOwner && (
+              {/* Main Content Area */}
+              <div className="min-w-0 space-y-6 lg:col-span-9">
+                {/* SECTION 1: PLATFORM OVERVIEW */}
+                {section === "overview" && (
+                  <div className="space-y-6">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Card className="p-5">
+                        <div className="flex items-center justify-between text-xs font-medium text-muted">
+                          <span>Total Studios</span>
+                          <Users className="h-4 w-4 text-brand-600" />
+                        </div>
+                        <div className="mt-2 text-2xl font-bold text-ink">
+                          {formatNumber(data.studios.length)}
+                        </div>
+                        <div className="mt-1 text-xs text-muted">
+                          {activeStudiosCount} active · {trialStudiosCount} trial ·{" "}
+                          {expiredOrSuspendedCount} expired/blocked
+                        </div>
+                      </Card>
+
+                      <Card className="p-5">
+                        <div className="flex items-center justify-between text-xs font-medium text-muted">
+                          <span>Total Events & Photos</span>
+                          <Images className="h-4 w-4 text-sky-600" />
+                        </div>
+                        <div className="mt-2 text-2xl font-bold text-ink">
+                          {formatNumber(data.totals.events)} events
+                        </div>
+                        <div className="mt-1 text-xs text-muted">
+                          {formatNumber(data.totals.photos)} photos ·{" "}
+                          {formatNumber(data.totals.faces)} faces
+                        </div>
+                      </Card>
+
+                      <Card className="p-5">
+                        <div className="flex items-center justify-between text-xs font-medium text-muted">
+                          <span>Total Cloud Storage Used</span>
+                          <HardDrive className="h-4 w-4 text-emerald-600" />
+                        </div>
+                        <div className="mt-2 text-2xl font-bold text-ink">
+                          {formatGb(data.totals.storage_bytes)}
+                        </div>
+                        <div className="mt-1 text-xs text-muted">
+                          Est. R2 cost: ~₹{estimateR2CostInr(data.totals.storage_bytes)}/mo (10 GB free)
+                        </div>
+                      </Card>
+
+                      <Card className="p-5">
+                        <div className="flex items-center justify-between text-xs font-medium text-muted">
+                          <span>Revenue & Renewals</span>
+                          <IndianRupee className="h-4 w-4 text-amber-600" />
+                        </div>
+                        <div className="mt-2 text-2xl font-bold text-ink">
+                          ₹{formatNumber(data.revenue.estimatedMrrInr)}/mo
+                        </div>
+                        <div className="mt-1 text-xs text-muted">
+                          {data.revenue.activePaidCount} paid · {data.revenue.expiringSoonCount}{" "}
+                          expiring soon
+                        </div>
+                      </Card>
+                    </div>
+
+                    <Card>
+                      <CardHeader
+                        title="Quick Actions"
+                        description="Jump directly to manage studio accounts, storage cleanup, or plan pricing."
+                      />
+                      <div className="flex flex-wrap gap-3 p-5">
+                        <Button size="sm" onClick={() => setSection("studios")} icon={<Building2 className="h-4 w-4" />}>
+                          Manage Studios ({data.studios.length})
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={() => setSection("events")} icon={<CalendarDays className="h-4 w-4" />}>
+                          Events & R2 Cleanup ({data.events.length})
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={() => setSection("plans")} icon={<CreditCard className="h-4 w-4" />}>
+                          Edit Plans & Pricing
+                        </Button>
+                      </div>
+                    </Card>
+                  </div>
+                )}
+
+                {/* SECTION 2: STUDIOS & USERS */}
+                {section === "studios" && (
+                  <div className="space-y-4">
+                    <Card className="p-4">
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div>
+                          <h2 className="text-base font-semibold text-ink">
+                            Studios & Users ({data.studios.length})
+                          </h2>
+                          <p className="text-xs text-muted">
+                            Assign plans, set manual validity (days/months/years), storage limits, or block/delete accounts.
+                          </p>
+                        </div>
+                        <div className="relative w-full sm:max-w-xs">
+                          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+                          <Input
+                            type="search"
+                            placeholder="Search name, email, or plan"
+                            value={studioQuery}
+                            onChange={(e) => setStudioQuery(e.target.value)}
+                            className="pl-9 text-xs"
+                          />
+                        </div>
+                      </div>
+                    </Card>
+
+                    {filteredStudios.length === 0 ? (
+                      <Card>
+                        <EmptyState
+                          icon={<Users className="h-6 w-6 text-muted" />}
+                          title="No studios found"
+                          description="Signed-up studio accounts will appear here."
+                        />
+                      </Card>
+                    ) : (
+                      filteredStudios.map((s) => {
+                        const isBusy = busyKey === s.email;
+                        const expired = s.expires_at ? s.expires_at < Date.now() : false;
+                        return (
+                          <Card key={s.email} className="p-4 sm:p-5">
+                            <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+                              <div className="min-w-0 space-y-1.5">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-semibold text-ink">{s.name}</span>
+                                  <span className="text-xs text-muted">({s.email})</span>
+                                  <span
+                                    className={cn(
+                                      "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium",
+                                      s.plan_status === "suspended"
+                                        ? "bg-rose-50 text-rose-700"
+                                        : expired
+                                        ? "bg-amber-50 text-amber-800"
+                                        : "bg-emerald-50 text-emerald-700",
+                                    )}
+                                  >
+                                    {s.plan_status === "suspended"
+                                      ? "Blocked"
+                                      : expired
+                                      ? "Expired"
+                                      : "Active"}
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
+                                  <span>
+                                    Plan: <strong className="uppercase text-ink">{s.plan}</strong>
+                                  </span>
+                                  <span>
+                                    Events: <strong className="text-ink">{s.events_count}</strong> /{" "}
+                                    {s.max_events}
+                                  </span>
+                                  <span>
+                                    Photos: <strong className="text-ink">{s.photos_count}</strong>
+                                  </span>
+                                  <span>
+                                    Storage:{" "}
+                                    <strong className="text-ink">{formatGb(s.storage_bytes)}</strong> /{" "}
+                                    {s.storage_limit_gb} GB
+                                  </span>
+                                  <span className="inline-flex items-center gap-1">
+                                    <Clock className="h-3 w-3" />
+                                    {s.expires_at
+                                      ? `Expires ${new Date(s.expires_at).toLocaleDateString()}`
+                                      : "No expiry"}
+                                  </span>
+                                </div>
+                              </div>
+
                               <div className="flex flex-wrap items-center gap-2">
                                 <Select
                                   value={s.plan}
@@ -511,10 +631,11 @@ export default function SuperAdminPage() {
                                     void updateStudio(
                                       s.email,
                                       { plan: e.target.value, applyPreset: true },
-                                      `Updated ${s.email} to ${e.target.value}`,
+                                      "Plan updated",
+                                      `${s.email} switched to ${e.target.value}.`,
                                     )
                                   }
-                                  className="h-9 w-48 text-xs"
+                                  className="h-9 w-44 text-xs"
                                 >
                                   {data.plans.map((p) => (
                                     <option key={p.id} value={p.id}>
@@ -527,59 +648,10 @@ export default function SuperAdminPage() {
                                   size="sm"
                                   variant="outline"
                                   disabled={isBusy}
-                                  onClick={() =>
-                                    void updateStudio(
-                                      s.email,
-                                      { extendDays: 30, currentExpiresAt: s.expires_at },
-                                      `Extended ${s.email} by 30 days`,
-                                    )
-                                  }
-                                >
-                                  +30d
-                                </Button>
-
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  disabled={isBusy}
-                                  onClick={() =>
-                                    void updateStudio(
-                                      s.email,
-                                      { extendDays: 90, currentExpiresAt: s.expires_at },
-                                      `Extended ${s.email} by 90 days`,
-                                    )
-                                  }
-                                >
-                                  +90d
-                                </Button>
-
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  disabled={isBusy}
-                                  onClick={() =>
-                                    void updateStudio(
-                                      s.email,
-                                      { extendDays: 365, currentExpiresAt: s.expires_at },
-                                      `Extended ${s.email} by 1 year`,
-                                    )
-                                  }
-                                >
-                                  +1y
-                                </Button>
-
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  disabled={isBusy}
-                                  onClick={() => {
-                                    setEditingStudio(s);
-                                    setCustomStorageGb(s.storage_limit_gb);
-                                    setCustomMaxEvents(s.max_events);
-                                  }}
+                                  onClick={() => openManageModal(s)}
                                   icon={<Sliders className="h-3.5 w-3.5" />}
                                 >
-                                  Limits
+                                  Limits & Validity
                                 </Button>
 
                                 <Button
@@ -594,8 +666,9 @@ export default function SuperAdminPage() {
                                           s.plan_status === "suspended" ? "active" : "suspended",
                                       },
                                       s.plan_status === "suspended"
-                                        ? `Activated ${s.email}`
-                                        : `Blocked ${s.email}`,
+                                        ? "Studio activated"
+                                        : "Studio blocked",
+                                      s.email,
                                     )
                                   }
                                   icon={
@@ -613,235 +686,308 @@ export default function SuperAdminPage() {
                                   size="sm"
                                   variant="outline"
                                   disabled={isBusy}
-                                  onClick={() => void deleteStudio(s)}
+                                  onClick={() => setConfirmState({ kind: "delete_studio", studio: s })}
                                   aria-label={`Delete ${s.email}`}
                                 >
                                   <Trash2 className="h-3.5 w-3.5 text-rose-600" />
                                 </Button>
                               </div>
-                            )}
-                          </div>
-                        </Card>
-                      );
-                    })
-                  )}
-                </div>
-              )}
-
-              {/* 3. All Events & Storage Cleanup */}
-              {tab === "events" && (
-                <div className="space-y-4">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="relative max-w-sm flex-1">
-                      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
-                      <Input
-                        type="search"
-                        placeholder="Search event name or studio email"
-                        value={eventQuery}
-                        onChange={(e) => setEventQuery(e.target.value)}
-                        className="pl-9 text-xs"
-                      />
-                    </div>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      loading={cleaning}
-                      onClick={() => void cleanupExpired()}
-                      icon={<Trash2 className="h-3.5 w-3.5 text-rose-600" />}
-                    >
-                      Clean Expired Events
-                    </Button>
-                  </div>
-
-                  {filteredEvents.length === 0 ? (
-                    <Card>
-                      <EmptyState
-                        icon={<CalendarDays className="h-6 w-6 text-muted" />}
-                        title="No events found"
-                        description="Studio events will appear here."
-                      />
-                    </Card>
-                  ) : (
-                    <div className="space-y-2.5">
-                      {filteredEvents.map((ev) => (
-                        <Card key={ev.id} className="p-4">
-                          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                            <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="font-semibold text-ink">{ev.name}</span>
-                                <span className="rounded bg-canvas px-2 py-0.5 font-mono text-[11px] text-muted">
-                                  {ev.slug}
-                                </span>
-                              </div>
-                              <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
-                                <span>Studio: {ev.owner_email}</span>
-                                <span>Photos: {ev.photo_count}</span>
-                                <span>Storage: {formatGb(ev.storage_bytes)}</span>
-                                {ev.created_at && <span>Created: {formatDate(ev.created_at)}</span>}
-                                {ev.guest_link_expires_at && (
-                                  <span>Expires: {formatDate(ev.guest_link_expires_at)}</span>
-                                )}
-                              </div>
                             </div>
+                          </Card>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+
+                {/* SECTION 3: EVENTS & STORAGE CLEANUP */}
+                {section === "events" && (
+                  <div className="space-y-4">
+                    <Card className="p-4">
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="relative max-w-sm flex-1">
+                          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+                          <Input
+                            type="search"
+                            placeholder="Search event name or studio email"
+                            value={eventQuery}
+                            onChange={(e) => setEventQuery(e.target.value)}
+                            className="pl-9 text-xs"
+                          />
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          loading={cleaning}
+                          onClick={() => setConfirmState({ kind: "cleanup_expired" })}
+                          icon={<Trash2 className="h-3.5 w-3.5 text-rose-600" />}
+                        >
+                          Clean Expired Events
+                        </Button>
+                      </div>
+                    </Card>
+
+                    {filteredEvents.length === 0 ? (
+                      <Card>
+                        <EmptyState
+                          icon={<CalendarDays className="h-6 w-6 text-muted" />}
+                          title="No events found"
+                          description="Studio events will appear here."
+                        />
+                      </Card>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {filteredEvents.map((ev) => (
+                          <Card key={ev.id} className="p-4">
+                            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-semibold text-ink">{ev.name}</span>
+                                  <span className="rounded bg-canvas px-2 py-0.5 font-mono text-[11px] text-muted">
+                                    {ev.slug}
+                                  </span>
+                                </div>
+                                <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+                                  <span>Studio: {ev.owner_email}</span>
+                                  <span>Photos: {ev.photo_count}</span>
+                                  <span>Storage: {formatGb(ev.storage_bytes)}</span>
+                                  {ev.created_at && <span>Created: {formatDate(ev.created_at)}</span>}
+                                  {ev.guest_link_expires_at && (
+                                    <span>Expires: {formatDate(ev.guest_link_expires_at)}</span>
+                                  )}
+                                </div>
+                              </div>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                loading={busyKey === ev.id}
+                                onClick={() => setConfirmState({ kind: "delete_event", event: ev })}
+                                icon={<Trash2 className="h-3.5 w-3.5 text-rose-600" />}
+                              >
+                                Delete
+                              </Button>
+                            </div>
+                          </Card>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* SECTION 4: PLANS & BILLING */}
+                {section === "plans" && (
+                  <div className="space-y-4">
+                    <Alert tone="info" title="Plans & Billing (UPI / Razorpay Ready)">
+                      Edit plan prices and storage/event limits below. Collect UPI/GPay payment and
+                      activate any studio in 1 click under <strong>Studios & Users</strong>.
+                    </Alert>
+
+                    <div className="grid gap-4 md:grid-cols-2">
+                      {planDrafts.map((plan, idx) => (
+                        <Card key={plan.id}>
+                          <CardHeader
+                            title={plan.name}
+                            description={`Plan ID: ${plan.id} · ${plan.billing_cycle}`}
+                          />
+                          <div className="space-y-3 p-5">
+                            <Field label="Price (₹ INR)" htmlFor={`plan-price-${plan.id}`}>
+                              <Input
+                                id={`plan-price-${plan.id}`}
+                                type="number"
+                                value={plan.price_inr}
+                                onChange={(e) => {
+                                  const v = Number(e.target.value) || 0;
+                                  setPlanDrafts((prev) =>
+                                    prev.map((p, i) => (i === idx ? { ...p, price_inr: v } : p)),
+                                  );
+                                }}
+                              />
+                            </Field>
+                            <div className="grid grid-cols-2 gap-3">
+                              <Field label="Storage (GB)" htmlFor={`plan-gb-${plan.id}`}>
+                                <Input
+                                  id={`plan-gb-${plan.id}`}
+                                  type="number"
+                                  value={plan.storage_limit_gb}
+                                  onChange={(e) => {
+                                    const v = Number(e.target.value) || 1;
+                                    setPlanDrafts((prev) =>
+                                      prev.map((p, i) =>
+                                        i === idx ? { ...p, storage_limit_gb: v } : p,
+                                      ),
+                                    );
+                                  }}
+                                />
+                              </Field>
+                              <Field label="Max Events" htmlFor={`plan-ev-${plan.id}`}>
+                                <Input
+                                  id={`plan-ev-${plan.id}`}
+                                  type="number"
+                                  value={plan.max_events}
+                                  onChange={(e) => {
+                                    const v = Number(e.target.value) || 1;
+                                    setPlanDrafts((prev) =>
+                                      prev.map((p, i) => (i === idx ? { ...p, max_events: v } : p)),
+                                    );
+                                  }}
+                                />
+                              </Field>
+                            </div>
+                            <Field label="Default Validity (Days)" htmlFor={`plan-days-${plan.id}`}>
+                              <Input
+                                id={`plan-days-${plan.id}`}
+                                type="number"
+                                value={plan.validity_days}
+                                onChange={(e) => {
+                                  const v = Number(e.target.value) || 1;
+                                  setPlanDrafts((prev) =>
+                                    prev.map((p, i) => (i === idx ? { ...p, validity_days: v } : p)),
+                                  );
+                                }}
+                              />
+                            </Field>
                             <Button
+                              className="w-full"
                               size="sm"
-                              variant="outline"
-                              loading={busyKey === ev.id}
-                              onClick={() => void deleteEvent(ev)}
-                              icon={<Trash2 className="h-3.5 w-3.5 text-rose-600" />}
+                              loading={busyKey === plan.id}
+                              onClick={() => void savePlan(plan)}
+                              icon={<Save className="h-3.5 w-3.5" />}
                             >
-                              Delete
+                              Save Plan
                             </Button>
                           </div>
                         </Card>
                       ))}
                     </div>
-                  )}
-                </div>
-              )}
-
-              {/* 4. Plans & Billing */}
-              {tab === "plans" && (
-                <div className="space-y-4">
-                  <Alert tone="info" title="Plans & Billing (UPI / Razorpay Ready)">
-                    Edit plan prices and storage/event limits below. Currently, collect payment via
-                    UPI/GPay and activate studios in 1 click under <strong>Studios & Users</strong>{" "}
-                    (Razorpay auto-checkout can be plugged in next).
-                  </Alert>
-
-                  <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                    {planDrafts.map((plan, idx) => (
-                      <Card key={plan.id}>
-                        <CardHeader
-                          title={plan.name}
-                          description={`Plan ID: ${plan.id} · ${plan.billing_cycle}`}
-                        />
-                        <div className="space-y-3 p-5">
-                          <Field label="Price (₹ INR)" htmlFor={`plan-price-${plan.id}`}>
-                            <Input
-                              id={`plan-price-${plan.id}`}
-                              type="number"
-                              value={plan.price_inr}
-                              onChange={(e) => {
-                                const v = Number(e.target.value) || 0;
-                                setPlanDrafts((prev) =>
-                                  prev.map((p, i) => (i === idx ? { ...p, price_inr: v } : p)),
-                                );
-                              }}
-                            />
-                          </Field>
-                          <div className="grid grid-cols-2 gap-3">
-                            <Field label="Storage (GB)" htmlFor={`plan-gb-${plan.id}`}>
-                              <Input
-                                id={`plan-gb-${plan.id}`}
-                                type="number"
-                                value={plan.storage_limit_gb}
-                                onChange={(e) => {
-                                  const v = Number(e.target.value) || 1;
-                                  setPlanDrafts((prev) =>
-                                    prev.map((p, i) =>
-                                      i === idx ? { ...p, storage_limit_gb: v } : p,
-                                    ),
-                                  );
-                                }}
-                              />
-                            </Field>
-                            <Field label="Max Events" htmlFor={`plan-ev-${plan.id}`}>
-                              <Input
-                                id={`plan-ev-${plan.id}`}
-                                type="number"
-                                value={plan.max_events}
-                                onChange={(e) => {
-                                  const v = Number(e.target.value) || 1;
-                                  setPlanDrafts((prev) =>
-                                    prev.map((p, i) => (i === idx ? { ...p, max_events: v } : p)),
-                                  );
-                                }}
-                              />
-                            </Field>
-                          </div>
-                          <Field label="Default Validity (Days)" htmlFor={`plan-days-${plan.id}`}>
-                            <Input
-                              id={`plan-days-${plan.id}`}
-                              type="number"
-                              value={plan.validity_days}
-                              onChange={(e) => {
-                                const v = Number(e.target.value) || 1;
-                                setPlanDrafts((prev) =>
-                                  prev.map((p, i) => (i === idx ? { ...p, validity_days: v } : p)),
-                                );
-                              }}
-                            />
-                          </Field>
-                          <Button
-                            className="w-full"
-                            size="sm"
-                            loading={busyKey === plan.id}
-                            onClick={() => void savePlan(plan)}
-                            icon={<Save className="h-3.5 w-3.5" />}
-                          >
-                            Save Plan
-                          </Button>
-                        </div>
-                      </Card>
-                    ))}
                   </div>
-                </div>
-              )}
-            </>
+                )}
+              </div>
+            </div>
           ) : null}
         </div>
       )}
 
-      {/* Custom Studio Limits Modal */}
-      {editingStudio && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md space-y-4 rounded-2xl border border-line bg-surface p-5 shadow-xl">
-            <div>
-              <h2 className="text-base font-semibold text-ink">
-                Custom Limits — {editingStudio.name}
-              </h2>
-              <p className="text-xs text-muted">{editingStudio.email}</p>
+      {/* Studio Limits & Manual Validity Modal */}
+      <Modal
+        open={Boolean(editingStudio)}
+        onClose={() => setEditingStudio(null)}
+        size="sm"
+        title={editingStudio ? `Manage Studio — ${editingStudio.name}` : "Manage Studio"}
+        description={editingStudio?.email}
+      >
+        {editingStudio && (
+          <form onSubmit={handleSaveStudioModal} className="space-y-4">
+            <Field label="Subscription Plan" htmlFor="modal-plan">
+              <Select
+                id="modal-plan"
+                value={editPlan}
+                onChange={(e) => setEditPlan(e.target.value)}
+              >
+                {data?.plans.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} (₹{p.price_inr})
+                  </option>
+                ))}
+              </Select>
+            </Field>
+
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Storage Limit (GB)" htmlFor="custom-storage-gb">
+                <Input
+                  id="custom-storage-gb"
+                  type="number"
+                  min={1}
+                  value={customStorageGb}
+                  onChange={(e) => setCustomStorageGb(Number(e.target.value) || 1)}
+                />
+              </Field>
+              <Field label="Max Events Limit" htmlFor="custom-max-events">
+                <Input
+                  id="custom-max-events"
+                  type="number"
+                  min={1}
+                  value={customMaxEvents}
+                  onChange={(e) => setCustomMaxEvents(Number(e.target.value) || 1)}
+                />
+              </Field>
             </div>
-            <Field label="Storage Limit (GB)" htmlFor="custom-storage-gb">
-              <Input
-                id="custom-storage-gb"
-                type="number"
-                value={customStorageGb}
-                onChange={(e) => setCustomStorageGb(Number(e.target.value) || 1)}
-              />
+
+            <Field label="Access Validity (Manual Days / Months / Years)" htmlFor="validity-unit">
+              <div className="grid grid-cols-2 gap-2">
+                <Select
+                  id="validity-unit"
+                  value={validityUnit}
+                  onChange={(e) =>
+                    setValidityUnit(
+                      e.target.value as "days" | "months" | "years" | "keep" | "none",
+                    )
+                  }
+                >
+                  <option value="keep">Keep Current Expiry</option>
+                  <option value="days">Set Days from Today</option>
+                  <option value="months">Set Months from Today</option>
+                  <option value="years">Set Years from Today</option>
+                  <option value="none">No Expiry (Unlimited)</option>
+                </Select>
+                {(validityUnit === "days" ||
+                  validityUnit === "months" ||
+                  validityUnit === "years") && (
+                  <Input
+                    type="number"
+                    min={1}
+                    value={validityAmount}
+                    onChange={(e) => setValidityAmount(Number(e.target.value) || 1)}
+                    placeholder="Count"
+                  />
+                )}
+              </div>
             </Field>
-            <Field label="Max Events Limit" htmlFor="custom-max-events">
-              <Input
-                id="custom-max-events"
-                type="number"
-                value={customMaxEvents}
-                onChange={(e) => setCustomMaxEvents(Number(e.target.value) || 1)}
-              />
-            </Field>
-            <div className="flex justify-end gap-2 pt-2">
-              <Button variant="outline" onClick={() => setEditingStudio(null)}>
+
+            <div className="flex justify-end gap-2 border-t border-line pt-4">
+              <Button type="button" variant="outline" onClick={() => setEditingStudio(null)}>
                 Cancel
               </Button>
-              <Button
-                loading={busyKey === editingStudio.email}
-                onClick={() =>
-                  void updateStudio(
-                    editingStudio.email,
-                    {
-                      storage_limit_gb: customStorageGb,
-                      max_events: customMaxEvents,
-                    },
-                    `Updated custom limits for ${editingStudio.email}`,
-                  )
-                }
-              >
-                Save Limits
+              <Button type="submit" loading={busyKey === editingStudio.email}>
+                Save Changes
               </Button>
             </div>
-          </div>
-        </div>
-      )}
+          </form>
+        )}
+      </Modal>
+
+      {/* Proper In-App Confirmation Dialog (replaces browser confirm()) */}
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        onClose={() => setConfirmState(null)}
+        onConfirm={() => void executeConfirm()}
+        danger
+        loading={
+          confirmState?.kind === "cleanup_expired"
+            ? cleaning
+            : confirmState?.kind === "delete_studio"
+            ? busyKey === confirmState.studio.email
+            : confirmState?.kind === "delete_event"
+            ? busyKey === confirmState.event.id
+            : false
+        }
+        title={
+          confirmState?.kind === "delete_studio"
+            ? "Delete Studio Account?"
+            : confirmState?.kind === "delete_event"
+            ? "Delete Event Permanently?"
+            : "Clean Expired Events?"
+        }
+        description={
+          confirmState?.kind === "delete_studio"
+            ? `Are you sure you want to delete "${confirmState.studio.name}" (${confirmState.studio.email})? They will no longer be able to sign in.`
+            : confirmState?.kind === "delete_event"
+            ? `Permanently delete "${confirmState.event.name}" and all ${confirmState.event.photo_count} photos from database and cloud storage?`
+            : "This will permanently delete all expired events and free up Cloudflare R2 storage."
+        }
+        confirmLabel={
+          confirmState?.kind === "cleanup_expired" ? "Clean Expired" : "Delete"
+        }
+      />
     </AppShell>
   );
 }

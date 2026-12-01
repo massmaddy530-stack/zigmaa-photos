@@ -2,10 +2,16 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { LogOut } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { FolderSync, LogOut, Square } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 import { CSRF_HEADER } from "@/lib/api";
 import { cn } from "@/lib/format";
+import {
+  getFolderSyncSnapshot,
+  stopFolderSync,
+  subscribeFolderSync,
+  type FolderSyncSnapshot,
+} from "@/lib/folder-sync";
 
 import { ProfileMenu } from "./profile-menu";
 
@@ -40,6 +46,12 @@ export function SignOut({ className }: { className?: string }) {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const [syncSnap, setSyncSnap] = useState<FolderSyncSnapshot>(() => getFolderSyncSnapshot());
+
+  useEffect(() => {
+    return subscribeFolderSync(setSyncSnap);
+  }, []);
+
   return (
     <div className="min-h-dvh dashboard-background">
       {/* Top Navigation Bar: Logo & Name in top-left, Actions & Sign Out in top-right */}
@@ -57,6 +69,29 @@ export function AppShell({ children }: { children: ReactNode }) {
       <main className="w-full px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
         {children}
       </main>
+
+      {syncSnap.watching && (
+        <div className="fixed bottom-4 right-4 z-40 flex items-center gap-3 rounded-2xl border border-emerald-200 bg-white/95 px-4 py-2.5 text-xs shadow-lg backdrop-blur-md">
+          <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-600" />
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 font-semibold text-emerald-900">
+              <FolderSync className="h-3.5 w-3.5 text-emerald-700" />
+              <span className="max-w-[160px] truncate">Syncing {syncSnap.folderName}</span>
+            </div>
+            <div className="text-[11px] text-emerald-700">
+              {syncSnap.synced} uploaded · {syncSnap.eventName}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => stopFolderSync()}
+            className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100"
+          >
+            <Square className="h-2.5 w-2.5 fill-current" />
+            Stop
+          </button>
+        </div>
+      )}
     </div>
   );
 }

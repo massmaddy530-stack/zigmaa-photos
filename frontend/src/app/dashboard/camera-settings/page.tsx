@@ -1,9 +1,11 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import {
   Camera,
   Check,
+  ChevronLeft,
   Cloud,
   Copy,
   Eye,
@@ -23,9 +25,15 @@ import { Button } from "@/components/ui/button";
 import { Card, CardHeader, Field, Input, Select } from "@/components/ui/primitives";
 import { Alert } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
-import { adminApi, CSRF_HEADER, errorMessage, uploadPhotos } from "@/lib/api";
-import { ACCEPTED_IMAGE_EXTENSIONS, shouldSkipUploadCompression } from "@/lib/config";
-import { optimizePhotoForUpload } from "@/lib/image";
+import { adminApi, CSRF_HEADER, errorMessage } from "@/lib/api";
+import {
+  getFolderSyncSnapshot,
+  startFolderSync,
+  stopFolderSync,
+  subscribeFolderSync,
+  updateFolderSyncCloudMode,
+  type FolderSyncSnapshot,
+} from "@/lib/folder-sync";
 import type { EventOut } from "@/lib/types";
 
 interface CameraSettingsState {
@@ -210,15 +218,17 @@ export default function CameraSettingsPage() {
     cameraModel: "canon_ftp",
   });
 
-  // Live Folder Auto-Sync state
-  const [watching, setWatching] = React.useState(false);
-  const [watchFolderName, setWatchFolderName] = React.useState<string>("");
-  const [watchStats, setWatchStats] = React.useState({ synced: 0, deletedLocal: 0, errors: 0 });
-  const [lastSyncedFile, setLastSyncedFile] = React.useState<string>("");
-  const watchTimerRef = React.useRef<ReturnType<typeof setInterval> | null>(null);
-  const dirHandleRef = React.useRef<FileSystemDirectoryHandle | null>(null);
-  const processedFilesRef = React.useRef<Set<string>>(new Set());
-  const isScanningRef = React.useRef(false);
+  // Global Live Folder Auto-Sync state (persists across dashboard navigation & tab switches)
+  const [syncSnap, setSyncSnap] = React.useState<FolderSyncSnapshot>(() => getFolderSyncSnapshot());
+  React.useEffect(() => subscribeFolderSync(setSyncSnap), []);
+  const watching = syncSnap.watching;
+  const watchFolderName = syncSnap.folderName;
+  const watchStats = {
+    synced: syncSnap.synced,
+    deletedLocal: syncSnap.deletedLocal,
+    errors: syncSnap.errors,
+  };
+  const lastSyncedFile = syncSnap.lastSyncedFile;
 
   React.useEffect(() => {
     let active = true;
@@ -262,7 +272,6 @@ export default function CameraSettingsPage() {
     loadData();
     return () => {
       active = false;
-      if (watchTimerRef.current) clearInterval(watchTimerRef.current);
     };
   }, [toast]);
 
@@ -291,7 +300,7 @@ export default function CameraSettingsPage() {
     }));
   };
 
-  const handleSave = async (nextState?: CameraSettingsState) => {
+  const handleSave = async (nextState?: CameraSettingsState, customTitle?: string, customDesc?: string) => {
     const payload = nextState ?? settings;
     setSaving(true);
     try {
@@ -308,10 +317,8 @@ export default function CameraSettingsPage() {
         throw new Error(data.error || "Could not save camera settings");
       }
       toast.success(
-        "Camera settings saved",
-        payload.cloudOnlyMode
-          ? "Local cleanup after upload is enabled."
-          : "Local backup copy will be kept.",
+        customTitle || "Camera settings saved",
+        customDesc || "Your camera & gallery configuration is updated.",
       );
     } catch (err) {
       toast.error("Save failed", errorMessage(err));
@@ -321,73 +328,29 @@ export default function CameraSettingsPage() {
   };
 
   const toggleCloudMode = () => {
-    const next = { ...settings, cloudOnlyMode: !settings.cloudOnlyMode };
+    const nextVal = !settings.cloudOnlyMode;
+    const next = { ...settings, cloudOnlyMode: nextVal };
     setSettings(next);
-    void handleSave(next);
+    updateFolderSyncCloudMode(nextVal);
+    void handleSave(
+      next,
+      "Local Storage Mode updated",
+      nextVal ? "Local cleanup after upload is enabled." : "Local backup copy will be kept.",
+    );
   };
 
   const toggleBrowseAll = () => {
-    const next = { ...settings, allowGuestBrowseAll: !settings.allowGuestBrowseAll };
+    const nextVal = !settings.allowGuestBrowseAll;
+    const next = { ...settings, allowGuestBrowseAll: nextVal };
     setSettings(next);
-    void handleSave(next);
+    void handleSave(
+      next,
+      "Guest Gallery updated",
+      nextVal
+        ? "Guests can see both Face Selfie and Browse All Photos."
+        : "Guests can now use Face Selfie only.",
+    );
   };
-
-  const scanAndUploadFolder = React.useCallback(async () => {
-    const dirHandle = dirHandleRef.current;
-    if (!dirHandle || !selectedEvent || isScanningRef.current) return;
-    isScanningRef.current = true;
-    try {
-      const pendingFiles: { file: File; name: string }[] = [];
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      for await (const entry of (dirHandle as any).values()) {
-        if (entry.kind !== "file") continue;
-        const lower = entry.name.toLowerCase();
-        const isImg = ACCEPTED_IMAGE_EXTENSIONS.some((ext) => lower.endsWith(ext));
-        if (!isImg) continue;
-
-        const file: File = await entry.getFile();
-        if (file.size < 10_000) continue; // skip half-written files
-        const sig = `${entry.name}:${file.size}:${file.lastModified}`;
-        if (processedFilesRef.current.has(sig)) continue;
-
-        pendingFiles.push({ file, name: entry.name });
-        processedFilesRef.current.add(sig);
-      }
-
-      if (pendingFiles.length === 0) return;
-
-      const skipOpt = shouldSkipUploadCompression();
-      for (const item of pendingFiles) {
-        try {
-          const readyFile = skipOpt
-            ? item.file
-            : await optimizePhotoForUpload(item.file);
-          await uploadPhotos(selectedEvent.id, [readyFile], () => {});
-          setLastSyncedFile(item.name);
-
-          let deleted = false;
-          if (settings.cloudOnlyMode) {
-            try {
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              await (dirHandle as any).removeEntry(item.name);
-              deleted = true;
-            } catch {
-              // User did not grant readwrite or OS locked the file
-            }
-          }
-          setWatchStats((s) => ({
-            ...s,
-            synced: s.synced + 1,
-            deletedLocal: s.deletedLocal + (deleted ? 1 : 0),
-          }));
-        } catch {
-          setWatchStats((s) => ({ ...s, errors: s.errors + 1 }));
-        }
-      }
-    } finally {
-      isScanningRef.current = false;
-    }
-  }, [selectedEvent, settings.cloudOnlyMode]);
 
   const startFolderWatch = async () => {
     if (!selectedEvent) {
@@ -397,7 +360,7 @@ export default function CameraSettingsPage() {
     if (typeof window === "undefined" || !("showDirectoryPicker" in window)) {
       toast.error(
         "Folder sync not supported here",
-        "Please open this page in Chrome or Edge on desktop/Android to pick a camera folder.",
+        "Please open this page in Chrome or Edge on desktop to pick a camera folder.",
       );
       return;
     }
@@ -406,21 +369,16 @@ export default function CameraSettingsPage() {
       const handle: FileSystemDirectoryHandle = await (window as any).showDirectoryPicker({
         mode: settings.cloudOnlyMode ? "readwrite" : "read",
       });
-      dirHandleRef.current = handle;
-      processedFilesRef.current.clear();
-      setWatchFolderName(handle.name);
-      setWatchStats({ synced: 0, deletedLocal: 0, errors: 0 });
-      setWatching(true);
-
-      await scanAndUploadFolder();
-      watchTimerRef.current = setInterval(() => {
-        void scanAndUploadFolder();
-      }, 3000);
-
       toast.success(
         `Watching folder "${handle.name}"`,
-        `Auto-uploading new photos to ${selectedEvent.name}`,
+        `Background sync started for ${selectedEvent.name} — stays active across pages & tabs.`,
       );
+      await startFolderSync({
+        handle,
+        eventId: selectedEvent.id,
+        eventName: selectedEvent.name,
+        cloudOnlyMode: settings.cloudOnlyMode,
+      });
     } catch (err) {
       if ((err as Error)?.name === "AbortError") return;
       toast.error("Could not open folder", errorMessage(err));
@@ -428,21 +386,30 @@ export default function CameraSettingsPage() {
   };
 
   const stopFolderWatch = () => {
-    if (watchTimerRef.current) {
-      clearInterval(watchTimerRef.current);
-      watchTimerRef.current = null;
-    }
-    dirHandleRef.current = null;
-    setWatching(false);
+    stopFolderSync();
     toast.info("Folder sync stopped");
   };
 
   return (
     <div className="space-y-5">
       <PageHeader
-        breadcrumb="Dashboard / Camera Settings"
+        breadcrumb={
+          <Link href="/dashboard" className="inline-flex items-center gap-1 hover:text-ink">
+            <ChevronLeft className="h-4 w-4" />
+            Dashboard
+          </Link>
+        }
         title="Camera & Live Sync"
         description="Connect your camera via Wi-Fi FTP or watch a local folder for automatic original-quality uploads."
+        actions={
+          <Link
+            href="/dashboard"
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line bg-surface px-4 text-sm font-medium text-ink shadow-sm hover:bg-canvas"
+          >
+            <ChevronLeft className="h-4 w-4" />
+            Back to Dashboard
+          </Link>
+        }
       />
 
       {loading ? (
