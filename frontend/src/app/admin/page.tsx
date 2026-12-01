@@ -145,7 +145,7 @@ export default function SuperAdminPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/superadmin", { cache: "no-store" });
+      const res = await fetch(`/api/superadmin?_t=${Date.now()}`, { cache: "no-store" });
       if (res.status === 403 || res.status === 401) {
         setForbidden(true);
         return;
@@ -246,6 +246,11 @@ export default function SuperAdminPage() {
           const err = await res.json().catch(() => ({}));
           throw new Error(err.error || "Delete failed");
         }
+        setData((prev) =>
+          prev
+            ? { ...prev, studios: prev.studios.filter((s) => s.email !== studio.email) }
+            : prev,
+        );
         toast.success("Studio deleted", `${studio.email} was removed from the platform.`);
         setConfirmState(null);
         await loadData();
@@ -265,7 +270,24 @@ export default function SuperAdminPage() {
           method: "DELETE",
           headers: { ...CSRF_HEADER },
         });
-        if (!res.ok) throw new Error("Delete failed");
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.error || "Delete failed");
+        }
+        setData((prev) =>
+          prev
+            ? {
+                ...prev,
+                events: prev.events.filter((item) => item.id !== ev.id),
+                totals: {
+                  ...prev.totals,
+                  events: Math.max(0, prev.totals.events - 1),
+                  photos: Math.max(0, prev.totals.photos - ev.photo_count),
+                  storage_bytes: Math.max(0, prev.totals.storage_bytes - ev.storage_bytes),
+                },
+              }
+            : prev,
+        );
         toast.success("Event deleted", `"${ev.name}" and its photos were removed.`);
         setConfirmState(null);
         await loadData();
@@ -484,43 +506,68 @@ export default function SuperAdminPage() {
         </div>
       )}
 
-      {/* Full-Height Fixed Left Sidebar (Desktop, Collapsible) */}
+      {/* Full-Height Fixed Left Sidebar (Desktop, Collapsible to Icon Rail) */}
       <aside
         className={cn(
-          "hidden lg:flex lg:h-full lg:shrink-0 lg:flex-col lg:bg-white transition-all duration-200",
-          sidebarOpen ? "lg:w-64 lg:border-r lg:border-line" : "lg:w-0 lg:overflow-hidden lg:border-r-0",
+          "hidden lg:flex lg:h-full lg:shrink-0 lg:flex-col lg:border-r lg:border-line lg:bg-white transition-all duration-200",
+          sidebarOpen ? "lg:w-64" : "lg:w-[72px]",
         )}
       >
-        <div className="flex h-16 items-center justify-between gap-2 border-b border-line px-4">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <img
-              src="/logo.png"
-              alt="Zigmaa Logo"
-              className="h-9 w-9 shrink-0 rounded-xl object-cover shadow-sm ring-1 ring-brand-500/20"
-            />
-            <div className="min-w-0">
-              <div className="truncate font-display text-base font-bold leading-tight text-ink">
-                Zigmaa <span className="text-[#e50914]">Moments</span>
+        <div
+          className={cn(
+            "flex h-16 items-center border-b border-line",
+            sidebarOpen ? "justify-between gap-2 px-4" : "justify-center px-2",
+          )}
+        >
+          {sidebarOpen ? (
+            <>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <img
+                  src="/logo.png"
+                  alt="Zigmaa Logo"
+                  className="h-9 w-9 shrink-0 rounded-xl object-cover shadow-sm ring-1 ring-brand-500/20"
+                />
+                <div className="min-w-0">
+                  <div className="truncate font-display text-base font-bold leading-tight text-ink">
+                    Zigmaa <span className="text-[#e50914]">Moments</span>
+                  </div>
+                  <div className="text-[11px] font-medium text-muted">Owner Control</div>
+                </div>
               </div>
-              <div className="text-[11px] font-medium text-muted">Owner Control</div>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setSidebarOpen(false)}
-            aria-label="Close sidebar"
-            title="Collapse sidebar"
-            className="rounded-lg p-1.5 text-muted transition-colors hover:bg-canvas hover:text-ink"
-          >
-            <PanelLeftClose className="h-4 w-4" />
-          </button>
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(false)}
+                aria-label="Collapse sidebar"
+                title="Collapse sidebar"
+                className="rounded-lg p-1.5 text-muted transition-colors hover:bg-canvas hover:text-ink"
+              >
+                <PanelLeftClose className="h-4 w-4" />
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              aria-label="Expand sidebar"
+              title="Expand sidebar"
+              className="group relative flex h-10 w-10 items-center justify-center rounded-xl transition hover:bg-canvas"
+            >
+              <img
+                src="/logo.png"
+                alt="Zigmaa Logo"
+                className="h-9 w-9 rounded-xl object-cover shadow-sm ring-1 ring-brand-500/20"
+              />
+            </button>
+          )}
         </div>
 
-        <div className="flex-1 overflow-y-auto px-3 py-4">
-          <div className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-muted">
-            Menu
-          </div>
-          <nav className="space-y-1">
+        <div className={cn("flex-1 overflow-y-auto py-4", sidebarOpen ? "px-3" : "px-2")}>
+          {sidebarOpen && (
+            <div className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-muted">
+              Menu
+            </div>
+          )}
+          <nav className="space-y-1.5">
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = section === item.id;
@@ -528,19 +575,21 @@ export default function SuperAdminPage() {
                 <button
                   key={item.id}
                   type="button"
+                  title={!sidebarOpen ? item.label : undefined}
                   onClick={() => setSection(item.id)}
                   className={cn(
-                    "flex w-full items-center justify-between gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition-colors",
+                    "flex w-full items-center rounded-xl text-sm font-medium transition-colors",
+                    sidebarOpen ? "justify-between gap-2.5 px-3 py-2.5 text-left" : "justify-center p-2.5",
                     active
                       ? "bg-[#e50914] text-white shadow-sm"
                       : "text-ink/80 hover:bg-canvas hover:text-ink",
                   )}
                 >
-                  <span className="flex items-center gap-2.5">
+                  <span className={cn("flex items-center", sidebarOpen ? "gap-2.5" : "justify-center")}>
                     <Icon className="h-4 w-4 shrink-0" />
-                    <span className="truncate">{item.label}</span>
+                    {sidebarOpen && <span className="truncate">{item.label}</span>}
                   </span>
-                  {item.badge !== undefined && (
+                  {sidebarOpen && item.badge !== undefined && (
                     <span
                       className={cn(
                         "rounded-full px-2 py-0.5 text-[11px] font-semibold",
@@ -556,12 +605,16 @@ export default function SuperAdminPage() {
           </nav>
         </div>
 
-        <div className="border-t border-line p-3">
+        <div className={cn("border-t border-line", sidebarOpen ? "p-3" : "p-2")}>
           <Link
             href="/dashboard"
-            className="flex w-full items-center justify-between rounded-xl border border-line bg-canvas/60 px-3 py-2.5 text-xs font-semibold text-ink transition-colors hover:bg-canvas"
+            title={!sidebarOpen ? "Open Studio View" : undefined}
+            className={cn(
+              "flex w-full items-center rounded-xl border border-line bg-canvas/60 text-xs font-semibold text-ink transition-colors hover:bg-canvas",
+              sidebarOpen ? "justify-between px-3 py-2.5" : "justify-center p-2.5",
+            )}
           >
-            <span className="truncate">Open Studio View</span>
+            {sidebarOpen && <span className="truncate">Open Studio View</span>}
             <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted" />
           </Link>
         </div>
@@ -855,17 +908,17 @@ export default function SuperAdminPage() {
                       />
                     </Card>
                   ) : (
-                    <Card className="overflow-visible">
-                      <div className="overflow-x-auto lg:overflow-visible">
+                    <Card className="overflow-hidden">
+                      <div className="overflow-x-auto">
                         <table className="w-full border-collapse text-left text-sm">
                           <thead>
                             <tr className="border-b border-line bg-canvas/60 text-[11px] font-semibold uppercase tracking-wider text-muted">
-                              <th className="px-5 py-3.5">Studio / Owner</th>
-                              <th className="px-4 py-3.5">Plan</th>
-                              <th className="px-4 py-3.5">Usage & Storage</th>
-                              <th className="px-4 py-3.5">Expiry</th>
-                              <th className="px-4 py-3.5">Status</th>
-                              <th className="px-5 py-3.5 text-right">Actions</th>
+                              <th className="px-4 py-3">Studio / Owner</th>
+                              <th className="px-3 py-3">Plan</th>
+                              <th className="px-3 py-3">Usage & Storage</th>
+                              <th className="px-3 py-3">Expiry</th>
+                              <th className="px-3 py-3">Status</th>
+                              <th className="px-4 py-3 text-right">Actions</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-line">
@@ -884,9 +937,9 @@ export default function SuperAdminPage() {
                                   key={s.email}
                                   className="transition-colors hover:bg-canvas/40"
                                 >
-                                  <td className="px-5 py-3.5">
-                                    <div className="flex items-center gap-3">
-                                      <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand-50 text-xs font-bold text-[#e50914] ring-1 ring-brand-200">
+                                  <td className="px-4 py-3">
+                                    <div className="flex items-center gap-2.5 max-w-[220px]">
+                                      <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand-50 text-[11px] font-bold text-[#e50914] ring-1 ring-brand-200">
                                         {initials}
                                       </div>
                                       <div className="min-w-0">
@@ -900,8 +953,8 @@ export default function SuperAdminPage() {
                                     </div>
                                   </td>
 
-                                  <td className="px-4 py-3.5">
-                                    <div className="w-44">
+                                  <td className="px-3 py-3">
+                                    <div className="w-36">
                                       <Select
                                         value={s.plan}
                                         disabled={isBusy}
@@ -913,7 +966,7 @@ export default function SuperAdminPage() {
                                             `${s.email} switched to ${e.target.value}.`,
                                           )
                                         }
-                                        className="h-9 text-xs"
+                                        className="h-8 text-xs"
                                       >
                                         {data.plans.map((p) => (
                                           <option key={p.id} value={p.id}>
@@ -924,15 +977,13 @@ export default function SuperAdminPage() {
                                     </div>
                                   </td>
 
-                                  <td className="px-4 py-3.5">
-                                    <div className="min-w-[170px] space-y-1">
-                                      <div className="flex items-center justify-between text-xs">
-                                        <span className="text-muted">
-                                          <strong className="text-ink">{s.events_count}</strong>/{s.max_events} events ·{" "}
-                                          <strong className="text-ink">{s.photos_count}</strong> photos
-                                        </span>
+                                  <td className="px-3 py-3">
+                                    <div className="w-40 space-y-1">
+                                      <div className="text-xs text-muted whitespace-nowrap">
+                                        <strong className="text-ink">{s.events_count}</strong>/{s.max_events} ev ·{" "}
+                                        <strong className="text-ink">{s.photos_count}</strong> ph
                                       </div>
-                                      <div className="flex items-center gap-2">
+                                      <div className="flex items-center gap-1.5">
                                         <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-zinc-200">
                                           <div
                                             className={cn(
@@ -942,26 +993,26 @@ export default function SuperAdminPage() {
                                             style={{ width: `${storagePct}%` }}
                                           />
                                         </div>
-                                        <span className="text-[11px] font-medium text-muted">
-                                          {formatGb(s.storage_bytes)} / {s.storage_limit_gb} GB
+                                        <span className="text-[11px] font-medium text-muted whitespace-nowrap">
+                                          {formatGb(s.storage_bytes)}/{s.storage_limit_gb}G
                                         </span>
                                       </div>
                                     </div>
                                   </td>
 
-                                  <td className="px-4 py-3.5 whitespace-nowrap text-xs text-muted">
+                                  <td className="px-3 py-3 whitespace-nowrap text-xs text-muted">
                                     <span className="inline-flex items-center gap-1">
-                                      <Clock className="h-3.5 w-3.5" />
+                                      <Clock className="h-3 w-3" />
                                       {s.expires_at
                                         ? new Date(s.expires_at).toLocaleDateString()
                                         : "No expiry"}
                                     </span>
                                   </td>
 
-                                  <td className="px-4 py-3.5 whitespace-nowrap">
+                                  <td className="px-3 py-3 whitespace-nowrap">
                                     <span
                                       className={cn(
-                                        "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
+                                        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold",
                                         s.plan_status === "suspended"
                                           ? "bg-rose-50 text-rose-700 ring-1 ring-rose-200"
                                           : expired
@@ -977,13 +1028,14 @@ export default function SuperAdminPage() {
                                     </span>
                                   </td>
 
-                                  <td className="px-5 py-3.5 text-right">
+                                  <td className="px-4 py-3 text-right whitespace-nowrap">
                                     <div className="inline-flex items-center justify-end gap-1.5">
                                       <Button
                                         size="sm"
                                         variant="outline"
                                         disabled={isBusy}
                                         onClick={() => openManageModal(s)}
+                                        title="Limits & Validity"
                                         icon={<Sliders className="h-3.5 w-3.5" />}
                                       >
                                         Manage

@@ -3,6 +3,7 @@
 import {
   Children,
   isValidElement,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -12,6 +13,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import { Check, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/format";
 
@@ -135,7 +137,10 @@ export function Select({
   const [internalVal, setInternalVal] = useState<string>(
     defaultValue !== undefined ? String(defaultValue) : "",
   );
+  const [coords, setCoords] = useState<{ top: number; left: number; width: number; openUp: boolean } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   const options = useMemo(() => parseSelectChildren(children), [children]);
   const isControlled = value !== undefined;
@@ -145,23 +150,47 @@ export function Select({
     options.find((o) => o.value === currentValue) ??
     options[0];
 
+  const updatePosition = useCallback(() => {
+    if (!buttonRef.current) return;
+    const rect = buttonRef.current.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUp = spaceBelow < 240 && rect.top > spaceBelow;
+    setCoords({
+      top: openUp ? rect.top - 6 : rect.bottom + 6,
+      left: rect.left,
+      width: Math.max(rect.width, 180),
+      openUp,
+    });
+  }, []);
+
   useEffect(() => {
     if (!open) return;
+    updatePosition();
     const onPointerDown = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(target) &&
+        (!menuRef.current || !menuRef.current.contains(target))
+      ) {
         setOpen(false);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
     };
+    const onScrollOrResize = () => updatePosition();
     document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("scroll", onScrollOrResize, true);
+    window.addEventListener("resize", onScrollOrResize);
     return () => {
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("scroll", onScrollOrResize, true);
+      window.removeEventListener("resize", onScrollOrResize);
     };
-  }, [open]);
+  }, [open, updatePosition]);
 
   const handleSelect = (opt: ParsedOption) => {
     if (opt.disabled) return;
@@ -192,6 +221,7 @@ export function Select({
     <div ref={containerRef} className="relative w-full">
       {name && <input type="hidden" name={name} value={currentValue} />}
       <button
+        ref={buttonRef}
         type="button"
         id={id}
         disabled={disabled}
@@ -217,46 +247,59 @@ export function Select({
         />
       </button>
 
-      {open && (
-        <div
-          role="listbox"
-          className="absolute left-0 right-0 z-50 mt-1.5 max-h-64 min-w-[180px] overflow-y-auto rounded-xl border border-line bg-white p-1.5 shadow-xl ring-1 ring-black/5"
-        >
-          {groups.map(([groupName, groupOpts]) => (
-            <div key={groupName || "__default"}>
-              {groupName && (
-                <div className="px-2.5 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider text-muted">
-                  {groupName}
-                </div>
-              )}
-              {groupOpts.map((opt) => {
-                const isSelected = opt.value === currentValue;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="option"
-                    aria-selected={isSelected}
-                    disabled={opt.disabled}
-                    onClick={() => handleSelect(opt)}
-                    className={cn(
-                      "flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm transition",
-                      opt.disabled
-                        ? "cursor-not-allowed text-muted/50"
-                        : isSelected
-                          ? "bg-brand-50 font-medium text-brand-700"
-                          : "text-ink hover:bg-canvas",
-                    )}
-                  >
-                    <span className="truncate">{opt.label}</span>
-                    {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-[#e50914]" aria-hidden />}
-                  </button>
-                );
-              })}
-            </div>
-          ))}
-        </div>
-      )}
+      {open &&
+        coords &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="listbox"
+            style={{
+              position: "fixed",
+              top: coords.openUp ? undefined : coords.top,
+              bottom: coords.openUp ? window.innerHeight - coords.top : undefined,
+              left: Math.min(coords.left, window.innerWidth - coords.width - 12),
+              width: coords.width,
+              zIndex: 9999,
+            }}
+            className="max-h-64 overflow-y-auto rounded-xl border border-line bg-white p-1.5 shadow-2xl ring-1 ring-black/5"
+          >
+            {groups.map(([groupName, groupOpts]) => (
+              <div key={groupName || "__default"}>
+                {groupName && (
+                  <div className="px-2.5 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider text-muted">
+                    {groupName}
+                  </div>
+                )}
+                {groupOpts.map((opt) => {
+                  const isSelected = opt.value === currentValue;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      disabled={opt.disabled}
+                      onClick={() => handleSelect(opt)}
+                      className={cn(
+                        "flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm transition",
+                        opt.disabled
+                          ? "cursor-not-allowed text-muted/50"
+                          : isSelected
+                            ? "bg-brand-50 font-medium text-brand-700"
+                            : "text-ink hover:bg-canvas",
+                      )}
+                    >
+                      <span className="truncate">{opt.label}</span>
+                      {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-[#e50914]" aria-hidden />}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
