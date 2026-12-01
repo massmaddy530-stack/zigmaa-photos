@@ -86,14 +86,14 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   }
   if (userEmail) {
     headers.set("x-user-email", userEmail);
-    if (req.method === "POST" && userEmail !== SUPERADMIN_EMAIL) {
+    if (userEmail !== SUPERADMIN_EMAIL) {
       const studio = await getStudioPlanInDb(userEmail);
       if (studio) {
         if (studio.plan_status === "suspended") {
           return errorJson(403, "account_suspended", "Your studio account is suspended. Please contact Zigmaa Moments support.");
         }
         if (studio.expires_at && studio.expires_at < Date.now()) {
-          return errorJson(403, "plan_expired", "Your subscription has expired. Please renew to create events or upload photos.");
+          return errorJson(403, "plan_expired", "Your subscription or trial has expired. Please upgrade your plan to continue.");
         }
       }
     }

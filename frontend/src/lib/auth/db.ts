@@ -546,6 +546,11 @@ export async function updatePlanInDb(plan: PlatformPlan): Promise<boolean> {
   if (!pool) return false;
   await ensurePlansSchema();
   try {
+    const vDays = Math.max(1, Math.round(plan.validity_days));
+    const cycle =
+      plan.id === "trial"
+        ? `${vDays} day${vDays === 1 ? "" : "s"}`
+        : plan.billing_cycle;
     await pool.query(
       `INSERT INTO public.platform_plans (id, name, price_inr, billing_cycle, storage_limit_gb, max_events, validity_days)
        VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -560,10 +565,10 @@ export async function updatePlanInDb(plan: PlatformPlan): Promise<boolean> {
         plan.id,
         plan.name,
         Math.max(0, Math.round(plan.price_inr)),
-        plan.billing_cycle,
+        cycle,
         Math.max(1, Math.round(plan.storage_limit_gb)),
         Math.max(1, Math.round(plan.max_events)),
-        Math.max(1, Math.round(plan.validity_days)),
+        vDays,
       ],
     );
     return true;

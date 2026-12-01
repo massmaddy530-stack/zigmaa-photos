@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { Clock, FolderSync, LogOut, Square } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { Clock, CreditCard, FolderSync, Lock, LogOut, Square } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { CSRF_HEADER } from "@/lib/api";
 import { cn } from "@/lib/format";
@@ -64,8 +64,10 @@ function formatPlanCountdown(plan: string, expiresAt: number | null): { text: st
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
   const [syncSnap, setSyncSnap] = useState<FolderSyncSnapshot>(() => getFolderSyncSnapshot());
   const [planBadge, setPlanBadge] = useState<{ text: string; urgent: boolean } | null>(null);
+  const [lockedOut, setLockedOut] = useState<{ reason: "expired" | "suspended"; plan: string } | null>(null);
 
   useEffect(() => {
     return subscribeFolderSync(setSyncSnap);
@@ -77,13 +79,25 @@ export function AppShell({ children }: { children: ReactNode }) {
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (!active || !d || d.isSuperAdmin || !d.current) return;
-        setPlanBadge(formatPlanCountdown(d.current.plan, d.current.expires_at));
+        const cur = d.current as { plan: string; plan_status: string; expires_at: number | null };
+        setPlanBadge(formatPlanCountdown(cur.plan, cur.expires_at));
+        const isExpired = Boolean(cur.expires_at && cur.expires_at < Date.now());
+        if (cur.plan_status === "suspended") {
+          setLockedOut({ reason: "suspended", plan: cur.plan });
+        } else if (isExpired) {
+          setLockedOut({ reason: "expired", plan: cur.plan });
+        } else {
+          setLockedOut(null);
+        }
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, []);
+  }, [pathname]);
+
+  const isPlansPage = pathname === "/dashboard/plans";
+  const showLockScreen = Boolean(lockedOut && !isPlansPage && !pathname.startsWith("/admin"));
 
   return (
     <div className="min-h-dvh dashboard-background">
@@ -114,7 +128,38 @@ export function AppShell({ children }: { children: ReactNode }) {
       </header>
 
       <main className="w-full px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-        {children}
+        {showLockScreen ? (
+          <div className="mx-auto max-w-lg py-16">
+            <div className="dashboard-card p-8 text-center space-y-4">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-50 text-[#e50914]">
+                <Lock className="h-7 w-7" />
+              </div>
+              <h1 className="font-display text-2xl font-semibold text-ink">
+                {lockedOut?.reason === "suspended"
+                  ? "Studio Account Suspended"
+                  : lockedOut?.plan === "trial"
+                  ? "Your Free Trial Has Ended"
+                  : "Your Subscription Has Expired"}
+              </h1>
+              <p className="text-sm text-muted">
+                {lockedOut?.reason === "suspended"
+                  ? "Your studio access is currently paused. Please view plans or contact support to reactivate."
+                  : "Upgrade or renew your studio plan to continue creating events, uploading photos, and using live camera sync."}
+              </p>
+              <div className="pt-2">
+                <Link
+                  href="/dashboard/plans"
+                  className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#e50914] px-6 text-sm font-semibold text-white shadow-sm hover:bg-[#b80710]"
+                >
+                  <CreditCard className="h-4 w-4" />
+                  View Plans & Upgrade
+                </Link>
+              </div>
+            </div>
+          </div>
+        ) : (
+          children
+        )}
       </main>
 
       {syncSnap.watching && (

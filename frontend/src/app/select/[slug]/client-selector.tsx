@@ -11,7 +11,6 @@ import {
   MapPin,
   Search,
   Send,
-  Sparkles,
 } from "lucide-react";
 
 import { Lightbox, type GalleryItem } from "@/components/gallery";
@@ -250,7 +249,7 @@ export function ClientSelector({ slug, token }: { slug: string; token: string })
         )}
         <div className="relative mx-auto max-w-6xl px-4 py-8 sm:px-6">
           <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-medium backdrop-blur-md">
-            <Sparkles className="h-3.5 w-3.5 text-rose-300" />
+            <Heart className="h-3.5 w-3.5 text-rose-300 fill-current" />
             Client Photo Selection
           </div>
           <h1 className="mt-3 font-display text-2xl font-semibold tracking-tight sm:text-4xl">

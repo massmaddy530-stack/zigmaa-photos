@@ -10,7 +10,7 @@ import {
   HardDrive,
   Images,
   MessageCircle,
-  Sparkles,
+  ShieldCheck,
 } from "lucide-react";
 
 import { PageHeader } from "@/components/app-shell";
@@ -47,6 +47,13 @@ function formatRemaining(expiresAt: number | null): string {
   return `${Math.max(1, hours)} hr${hours === 1 ? "" : "s"} left`;
 }
 
+function formatBillingLabel(plan: PlatformPlan): string {
+  if (plan.id === "trial") {
+    return `${plan.validity_days} day${plan.validity_days === 1 ? "" : "s"}`;
+  }
+  return plan.billing_cycle;
+}
+
 export default function PlansPage() {
   const [plans, setPlans] = React.useState<PlatformPlan[]>([]);
   const [current, setCurrent] = React.useState<CurrentPlanInfo | null>(null);
@@ -77,22 +84,16 @@ export default function PlansPage() {
     <div className="space-y-6">
       <PageHeader
         breadcrumb={
-          <Link href="/dashboard" className="inline-flex items-center gap-1 hover:text-ink">
-            <ChevronLeft className="h-4 w-4" />
-            Dashboard
-          </Link>
-        }
-        title="Plans & Subscription"
-        description="Choose a studio plan that fits your events, storage, and live camera workflow."
-        actions={
           <Link
             href="/dashboard"
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line bg-surface px-4 text-sm font-medium text-ink shadow-sm hover:bg-canvas"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-line bg-surface px-3.5 text-xs font-semibold text-ink shadow-sm hover:bg-canvas"
           >
             <ChevronLeft className="h-4 w-4" />
             Back to Dashboard
           </Link>
         }
+        title="Plans & Subscription"
+        description="Choose a studio plan that fits your events, storage, and live camera workflow."
       />
 
       {loading ? (
@@ -117,7 +118,7 @@ export default function PlansPage() {
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="space-y-1">
                   <div className="inline-flex items-center gap-1.5 rounded-full bg-brand-100 px-2.5 py-0.5 text-xs font-semibold text-brand-700">
-                    <Sparkles className="h-3.5 w-3.5" />
+                    <ShieldCheck className="h-3.5 w-3.5" />
                     Current Plan: {currentPlanObj?.name || current.plan.toUpperCase()}
                   </div>
                   <div className="flex flex-wrap items-center gap-x-5 gap-y-1 pt-1 text-xs text-muted">
@@ -145,15 +146,15 @@ export default function PlansPage() {
               const isCurrent = current?.plan === plan.id;
               const isPopular = plan.id === "pro";
               const whatsappMsg = encodeURIComponent(
-                `Hi Zigmaa Moments team, I would like to activate/upgrade to the "${plan.name}" plan (₹${plan.price_inr}).`,
+                `Hi Zigmaa Moments team, I would like to activate/upgrade to the "${plan.name}" plan (₹${plan.price_inr} / ${formatBillingLabel(plan)}).`,
               );
               return (
                 <Card
                   key={plan.id}
                   className={cn(
                     "relative flex flex-col justify-between p-6 transition-shadow hover:shadow-md",
-                    isPopular && "border-brand-500 ring-2 ring-brand-500/15",
-                    isCurrent && "border-emerald-500 ring-2 ring-emerald-500/15",
+                    isPopular && !isCurrent && "border-brand-500 ring-2 ring-brand-500/15",
+                    isCurrent && "border-emerald-500 ring-2 ring-emerald-500/20",
                   )}
                 >
                   <div>
@@ -174,7 +175,7 @@ export default function PlansPage() {
                       <span className="font-display text-3xl font-bold text-ink">
                         {plan.price_inr === 0 ? "Free" : `₹${formatNumber(plan.price_inr)}`}
                       </span>
-                      <span className="text-xs text-muted">/ {plan.billing_cycle}</span>
+                      <span className="text-xs text-muted">/ {formatBillingLabel(plan)}</span>
                     </div>
 
                     <ul className="mt-5 space-y-2.5 text-xs text-ink/85">
@@ -209,9 +210,9 @@ export default function PlansPage() {
                     </ul>
                   </div>
 
-                  <div className="mt-6 pt-4 border-t border-line">
+                  <div className="mt-6 border-t border-line pt-4">
                     {isCurrent ? (
-                      <div className="w-full rounded-xl bg-emerald-50 py-2.5 text-center text-xs font-semibold text-emerald-700">
+                      <div className="w-full rounded-xl bg-emerald-600 py-2.5 text-center text-xs font-semibold text-white shadow-sm">
                         Active on your studio
                       </div>
                     ) : (
@@ -219,15 +220,10 @@ export default function PlansPage() {
                         href={`https://wa.me/919361630080?text=${whatsappMsg}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className={cn(
-                          "flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold transition-colors",
-                          isPopular
-                            ? "bg-[#e50914] text-white hover:bg-[#b80710]"
-                            : "border border-line bg-surface text-ink hover:bg-canvas",
-                        )}
+                        className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#e50914] px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#b80710]"
                       >
                         <MessageCircle className="h-4 w-4" />
-                        {plan.price_inr === 0 ? "Included on Sign Up" : "Upgrade / Activate"}
+                        Upgrade / Activate
                       </a>
                     )}
                   </div>
