@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FolderSync, LogOut, Square } from "lucide-react";
+import { Clock, FolderSync, LogOut, Square } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { CSRF_HEADER } from "@/lib/api";
 import { cn } from "@/lib/format";
@@ -45,22 +45,69 @@ export function SignOut({ className }: { className?: string }) {
   );
 }
 
+function formatPlanCountdown(plan: string, expiresAt: number | null): { text: string; urgent: boolean } | null {
+  if (!expiresAt) return null;
+  const isTrial = plan === "trial";
+  const prefix = isTrial ? "Trial" : "Plan";
+  const diffMs = expiresAt - Date.now();
+  if (diffMs <= 0) {
+    return { text: `${prefix} expired`, urgent: true };
+  }
+  const totalHours = Math.floor(diffMs / (1000 * 60 * 60));
+  const days = Math.floor(totalHours / 24);
+  const hours = totalHours % 24;
+  const timeStr = days > 0 ? `${days}d ${hours}h` : `${Math.max(1, hours)}h`;
+  return {
+    text: `${prefix} ends in ${timeStr}`,
+    urgent: days <= 1,
+  };
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const [syncSnap, setSyncSnap] = useState<FolderSyncSnapshot>(() => getFolderSyncSnapshot());
+  const [planBadge, setPlanBadge] = useState<{ text: string; urgent: boolean } | null>(null);
 
   useEffect(() => {
     return subscribeFolderSync(setSyncSnap);
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    fetch("/api/plans", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!active || !d || d.isSuperAdmin || !d.current) return;
+        setPlanBadge(formatPlanCountdown(d.current.plan, d.current.expires_at));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
   return (
     <div className="min-h-dvh dashboard-background">
-      {/* Top Navigation Bar: Logo & Name in top-left, Actions & Sign Out in top-right */}
+      {/* Top Navigation Bar: Logo & Name in top-left, Plan Countdown + Profile in top-right */}
       <header className="sticky top-0 z-30 border-b border-[#E2E8F0]/80 bg-white/80 backdrop-blur-md">
         <div className="flex h-16 w-full items-center justify-between px-4 sm:px-6 lg:px-8">
           <Link href="/dashboard" className="transition-opacity hover:opacity-90">
             <Logo />
           </Link>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3">
+            {planBadge && (
+              <Link
+                href="/dashboard/plans"
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition-colors",
+                  planBadge.urgent
+                    ? "border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                    : "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100",
+                )}
+              >
+                <Clock className="h-3.5 w-3.5 shrink-0" />
+                <span>{planBadge.text}</span>
+              </Link>
+            )}
             <ProfileMenu />
           </div>
         </div>

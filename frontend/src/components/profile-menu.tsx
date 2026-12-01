@@ -8,6 +8,7 @@ import {
   Check,
   ChevronDown,
   Clock,
+  CreditCard,
   ExternalLink,
   Headphones,
   LifeBuoy,
@@ -292,6 +293,19 @@ export function ProfileMenu() {
                 <span>Super Admin Panel</span>
               </button>
             )}
+
+            {/* Plans & Pricing */}
+            <button
+              type="button"
+              onClick={() => {
+                setDropdownOpen(false);
+                router.push("/dashboard/plans");
+              }}
+              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-[#334155] transition-colors hover:bg-slate-100 hover:text-[#0f172a]"
+            >
+              <CreditCard className="h-4 w-4 text-[#e50914]" />
+              <span>Plans & Pricing</span>
+            </button>
 
             {/* Redirect to dedicated Profile Settings Page */}
             <button
