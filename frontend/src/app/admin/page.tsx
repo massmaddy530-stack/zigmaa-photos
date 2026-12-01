@@ -128,7 +128,7 @@ export default function SuperAdminPage() {
   const [forbidden, setForbidden] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [section, setSection] = React.useState<AdminSection>("overview");
-  const [sidebarOpen, setSidebarOpen] = React.useState(true);
+  const [sidebarOpen, setSidebarOpen] = React.useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
   const [studioFilter, setStudioFilter] = React.useState<"all" | "active" | "trial" | "expired">("all");
   const [busyKey, setBusyKey] = React.useState<string | null>(null);
@@ -616,8 +616,10 @@ export default function SuperAdminPage() {
         </div>
       )}
 
-      {/* Full-Height Fixed Left Sidebar (Desktop, Collapsible to Icon Rail) */}
+      {/* Full-Height Fixed Left Sidebar (Desktop, Default Collapsed, Hover-to-Expand) */}
       <aside
+        onMouseEnter={() => setSidebarOpen(true)}
+        onMouseLeave={() => setSidebarOpen(false)}
         className={cn(
           "hidden lg:flex lg:h-full lg:shrink-0 lg:flex-col lg:border-r lg:border-line lg:bg-white transition-all duration-200",
           sidebarOpen ? "lg:w-64" : "lg:w-[72px]",
@@ -626,48 +628,21 @@ export default function SuperAdminPage() {
         <div
           className={cn(
             "flex h-16 items-center border-b border-line",
-            sidebarOpen ? "justify-between gap-2 px-4" : "justify-center px-2",
+            sidebarOpen ? "gap-2.5 px-4" : "justify-center px-2",
           )}
         >
-          {sidebarOpen ? (
-            <>
-              <div className="flex items-center gap-2.5 min-w-0">
-                <img
-                  src="/logo.png"
-                  alt="Zigmaa Logo"
-                  className="h-9 w-9 shrink-0 rounded-xl object-cover shadow-sm ring-1 ring-brand-500/20"
-                />
-                <div className="min-w-0">
-                  <div className="truncate font-display text-base font-bold leading-tight text-ink">
-                    Zigmaa <span className="text-[#e50914]">Moments</span>
-                  </div>
-                  <div className="text-[11px] font-medium text-muted">Owner Control</div>
-                </div>
+          <img
+            src="/logo.png"
+            alt="Zigmaa Logo"
+            className="h-9 w-9 shrink-0 rounded-xl object-cover shadow-sm ring-1 ring-brand-500/20"
+          />
+          {sidebarOpen && (
+            <div className="min-w-0">
+              <div className="truncate font-display text-base font-bold leading-tight text-ink">
+                Zigmaa <span className="text-[#e50914]">Moments</span>
               </div>
-              <button
-                type="button"
-                onClick={() => setSidebarOpen(false)}
-                aria-label="Collapse sidebar"
-                title="Collapse sidebar"
-                className="rounded-lg p-1.5 text-muted transition-colors hover:bg-canvas hover:text-ink"
-              >
-                <PanelLeftClose className="h-4 w-4" />
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setSidebarOpen(true)}
-              aria-label="Expand sidebar"
-              title="Expand sidebar"
-              className="group relative flex h-10 w-10 items-center justify-center rounded-xl transition hover:bg-canvas"
-            >
-              <img
-                src="/logo.png"
-                alt="Zigmaa Logo"
-                className="h-9 w-9 rounded-xl object-cover shadow-sm ring-1 ring-brand-500/20"
-              />
-            </button>
+              <div className="text-[11px] font-medium text-muted">Owner Control</div>
+            </div>
           )}
         </div>
 
@@ -743,17 +718,6 @@ export default function SuperAdminPage() {
             >
               <Menu className="h-4 w-4" />
             </button>
-            {!sidebarOpen && (
-              <button
-                type="button"
-                onClick={() => setSidebarOpen(true)}
-                aria-label="Open sidebar"
-                title="Expand sidebar"
-                className="hidden rounded-lg border border-line bg-white p-1.5 text-muted hover:bg-canvas hover:text-ink lg:inline-flex"
-              >
-                <PanelLeftOpen className="h-4 w-4" />
-              </button>
-            )}
             <h1 className="font-display text-lg font-semibold text-ink sm:text-xl">
               {sectionTitle}
             </h1>
