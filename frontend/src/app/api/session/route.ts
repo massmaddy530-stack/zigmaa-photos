@@ -2,7 +2,12 @@
 // a scrypt hash from the environment. The browser receives a signed, expiring, httpOnly session cookie that
 // contains neither the password nor the backend API key.
 import { NextRequest, NextResponse } from "next/server";
-import { getStudioPlanInDb, SUPERADMIN_EMAIL } from "@/lib/auth/db";
+import {
+  getStudioPlanInDb,
+  isStudioDeletedInDb,
+  SUPERADMIN_EMAIL,
+  updateLastLoginInDb,
+} from "@/lib/auth/db";
 import { checkCredentials, MAX_PASSWORD_LENGTH, PasswordHashFormatError } from "@/lib/auth/password";
 import { loginLimiter } from "@/lib/auth/rate-limit";
 import { clientIp, hasCsrfHeader, isSameOrigin } from "@/lib/auth/request";
@@ -85,10 +90,14 @@ export async function POST(req: NextRequest) {
   const storedUser = (await findUserAsync(username)) || findUserByEmail(username);
   const resolvedEmail = (storedUser?.email || (username.includes("@") ? username : "")).trim().toLowerCase();
   if (resolvedEmail && resolvedEmail !== SUPERADMIN_EMAIL) {
+    if (await isStudioDeletedInDb(resolvedEmail)) {
+      return errorJson(403, "account_deleted", "Your studio account has been deleted by administrator.");
+    }
     const plan = await getStudioPlanInDb(resolvedEmail);
     if (plan?.plan_status === "suspended") {
-      return errorJson(403, "account_suspended", "Your studio account has been suspended. Contact support.");
+      return errorJson(403, "account_suspended", "Your studio account has been blocked by administrator.");
     }
+    void updateLastLoginInDb(resolvedEmail);
   }
   const resolvedName = storedUser?.name && storedUser.name !== "Studio Admin"
     ? storedUser.name

@@ -20,24 +20,8 @@ const DATA_DIR = join(process.cwd(), "data");
 const USERS_FILE = join(DATA_DIR, "users.json");
 const TMP_USERS_FILE = join(tmpdir(), "zigmaa_users.json");
 
-// Default pre-seeded admin accounts (always present even in ephemeral serverless environments like Vercel)
+// Default pre-seeded Super Admin account (studios register via Sign Up)
 const SEED_USERS: StoredUser[] = [
-  {
-    id: "admin-seed-1",
-    email: "massmaddy530@gmail.com",
-    name: "Mass Maddy",
-    passwordHash: "scrypt$16384$8$5$WHyZeot7L8+sJHzOxUuu4w==$O44VqRiQDMR/jO/74TIFjkQybd14EMvLhGkMA8VJFmc=", // Maddy@2002
-    role: "admin",
-    createdAt: 1700000000000,
-  },
-  {
-    id: "admin-seed-2",
-    email: "madhavansep28@gmail.com",
-    name: "Madhavan R",
-    passwordHash: "scrypt$16384$8$5$3lDOiyOND/ViqEfjFqZchw==$+2i86f3jGATMexT03gB5QPp68Zjceb7w4QxlI1O125c=", // Admin12345678!
-    role: "admin",
-    createdAt: 1700000000000,
-  },
   {
     id: "admin-seed-3",
     email: "zigmaatech@gmail.com",
@@ -45,38 +29,6 @@ const SEED_USERS: StoredUser[] = [
     passwordHash: "scrypt$16384$8$5$g5C3T0WtO0dxbRqAdNntkQ==$oD7tFIcsc74KfmQ9icUcqbRQgAJMSFTayFN1tlAK15M=", // Zigmaaahms#7
     role: "admin",
     createdAt: 1700000000000,
-  },
-  {
-    id: "admin-seed-4",
-    email: "admin",
-    name: "Studio Administrator",
-    passwordHash: "scrypt$16384$8$5$3lDOiyOND/ViqEfjFqZchw==$+2i86f3jGATMexT03gB5QPp68Zjceb7w4QxlI1O125c=", // Admin12345678!
-    role: "admin",
-    createdAt: 1700000000000,
-  },
-  {
-    id: "admin-seed-thoufiq",
-    email: "mdthoufiq0507@gmail.com",
-    name: "Mohamed Thoufiq",
-    passwordHash: "scrypt$16384$8$5$3LQhimP+G1Tm4cT+g2bx8A==$VcxpLppdg2eygm6jOvqFvCp/LtjzvY7k3zsBUWQwhuY=",
-    role: "admin",
-    createdAt: 1794633975994,
-  },
-  {
-    id: "admin-seed-thoufiq-2",
-    email: "thoufiqarsath84@gmail.com",
-    name: "Arsath Thoufiq",
-    passwordHash: "scrypt$16384$8$5$3LQhimP+G1Tm4cT+g2bx8A==$VcxpLppdg2eygm6jOvqFvCp/LtjzvY7k3zsBUWQwhuY=",
-    role: "admin",
-    createdAt: 1794633975994,
-  },
-  {
-    id: "admin-seed-zigmaa-report",
-    email: "zigmaatechreport@gmail.com",
-    name: "Zigmaa Tech",
-    passwordHash: "scrypt$16384$8$5$WHyZeot7L8+sJHzOxUuu4w==$O44VqRiQDMR/jO/74TIFjkQybd14EMvLhGkMA8VJFmc=",
-    role: "admin",
-    createdAt: 1794633975994,
   },
 ];
 

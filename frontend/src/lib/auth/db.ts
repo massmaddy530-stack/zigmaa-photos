@@ -360,7 +360,8 @@ export async function listStudiosFromDb(): Promise<StudioRecord[]> {
               COALESCE(storage_limit_gb, 10) AS storage_limit_gb,
               COALESCE(max_events, 2) AS max_events,
               expires_at,
-              created_at
+              created_at,
+              last_login_at
        FROM public.users
        WHERE LOWER(email) != LOWER($1)
        ORDER BY created_at DESC`,
@@ -379,6 +380,7 @@ export async function listStudiosFromDb(): Promise<StudioRecord[]> {
       max_events: Number(r.max_events) || 5,
       expires_at: r.expires_at ? Number(r.expires_at) : null,
       created_at: Number(r.created_at) || Date.now(),
+      last_login_at: r.last_login_at ? Number(r.last_login_at) : null,
     }));
   } catch (err) {
     console.warn("listStudiosFromDb failed:", err instanceof Error ? err.message : err);
@@ -470,6 +472,36 @@ export async function updateStudioPlanInDb(
   } catch (err) {
     console.warn("updateStudioPlanInDb failed:", err instanceof Error ? err.message : err);
     return false;
+  }
+}
+
+export async function isStudioDeletedInDb(email: string): Promise<boolean> {
+  const pool = getPool();
+  if (!pool || !email) return false;
+  const norm = email.trim().toLowerCase();
+  if (norm === SUPERADMIN_EMAIL) return false;
+  await ensureStudioSchema();
+  try {
+    const res = await pool.query(
+      `SELECT 1 FROM public.deleted_studios WHERE LOWER(email) = LOWER($1) LIMIT 1`,
+      [norm],
+    );
+    return (res.rowCount ?? 0) > 0;
+  } catch {
+    return false;
+  }
+}
+
+export async function updateLastLoginInDb(email: string): Promise<void> {
+  const pool = getPool();
+  if (!pool || !email) return;
+  try {
+    await pool.query(
+      `UPDATE public.users SET last_login_at = $2 WHERE LOWER(email) = LOWER($1)`,
+      [email.trim().toLowerCase(), Date.now()],
+    );
+  } catch {
+    /* ignore */
   }
 }
 

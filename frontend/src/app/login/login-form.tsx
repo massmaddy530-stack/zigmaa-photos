@@ -1,8 +1,9 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { CheckCircle2, Eye, EyeOff, Lock, Mail } from "lucide-react";
-import { useState, useRef, type FormEvent } from "react";
+import { AlertCircle, CheckCircle2, Eye, EyeOff, Lock, Mail, X } from "lucide-react";
+import { useEffect, useState, useRef, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import { ApiError, CSRF_HEADER, errorMessage, toApiError } from "@/lib/api";
 import { cn } from "@/lib/format";
 
@@ -82,8 +83,22 @@ export function LoginForm() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loginToast, setLoginToast] = useState<{
+    id: number;
+    title: string;
+    message: string;
+  } | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showNotice = (title: string, message: string) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    const id = Date.now();
+    setLoginToast({ id, title, message });
+    toastTimerRef.current = setTimeout(() => {
+      setLoginToast((cur) => (cur?.id === id ? null : cur));
+    }, 4500);
+  };
 
   // Forgot password form state
   const [forgotEmail, setForgotEmail] = useState("");
@@ -122,10 +137,31 @@ export function LoginForm() {
 
   const googleError = params.get("error");
 
+  useEffect(() => {
+    if (!googleError) return;
+    if (googleError === "account_suspended") {
+      showNotice("Account Blocked", "Your studio account has been blocked by administrator.");
+    } else if (googleError === "account_deleted") {
+      showNotice("Account Deleted", "This account was deleted by administrator. Please contact support.");
+    } else if (googleError === "google_unavailable") {
+      showNotice("Google Sign-In Unavailable", "Google sign-in is not configured on this server.");
+    } else {
+      showNotice(
+        "Account Not Registered",
+        "This Google account is not registered with Zigmaa Moments. Please sign up first.",
+      );
+    }
+    // Clean the ?error= param from URL without reloading
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("error");
+      window.history.replaceState({}, "", url.toString());
+    } catch {}
+  }, [googleError]);
+
   // Handle Login Submit
   async function onLoginSubmit(e: FormEvent) {
     e.preventDefault();
-    setError(null);
     setBusy(true);
     try {
       const res = await fetch("/api/session", {
@@ -144,7 +180,13 @@ export function LoginForm() {
       window.location.href = data?.redirectTo || next;
     } catch (err) {
       setPassword("");
-      setError(err instanceof ApiError ? errorMessage(err) : "Could not reach the server.");
+      const msg = err instanceof ApiError ? errorMessage(err) : "Could not reach the server.";
+      const isBlocked = msg.toLowerCase().includes("block") || msg.toLowerCase().includes("suspend");
+      const isDeleted = msg.toLowerCase().includes("delet");
+      showNotice(
+        isBlocked ? "Account Blocked" : isDeleted ? "Account Deleted" : "Sign-In Failed",
+        msg,
+      );
       setBusy(false);
     }
   }
@@ -379,41 +421,41 @@ export function LoginForm() {
             </p>
           </div>
 
-          {error && (
-            <div className="rounded-2xl border border-red-500/30 bg-red-500/10 p-2.5 text-center text-xs font-medium text-red-300">
-              {error}
-            </div>
-          )}
-
-          {googleError && !error && (
-            <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3 text-center text-xs font-medium text-amber-200 shadow-sm space-y-1">
-              <div className="font-semibold text-amber-100 flex items-center justify-center gap-1.5">
-                <span>⚠️</span>
-                <span>
-                  {googleError === "google_unavailable"
-                    ? "Google Sign-In Unavailable"
-                    : "Account Not Registered"}
-                </span>
-              </div>
-              <p className="text-[11px] text-amber-200/80 leading-snug">
-                {googleError === "google_unavailable"
-                  ? "Google sign-in is not configured on this server."
-                  : "This Google account is not registered with Zigmaa Moments. Only registered studio accounts can sign in."}
-              </p>
-              {googleError !== "google_unavailable" && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setView("signup");
-                    setError(null);
-                  }}
-                  className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-bold text-red-400 hover:text-red-300 underline cursor-pointer"
-                >
-                  Create an account now →
-                </button>
-              )}
-            </div>
-          )}
+          {loginToast &&
+            typeof document !== "undefined" &&
+            createPortal(
+              <div
+                key={loginToast.id}
+                role="alert"
+                className="fixed top-5 right-5 z-[9999] w-[360px] max-w-[calc(100vw-2.5rem)] overflow-hidden rounded-2xl border border-red-500/35 bg-[#141418]/95 text-white shadow-2xl backdrop-blur-xl"
+              >
+                <style>{`@keyframes zigmaaToastShrink { from { width: 100%; } to { width: 0%; } }`}</style>
+                <div className="flex items-start gap-3 p-4">
+                  <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-[#e50914]" />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-semibold text-white">{loginToast.title}</div>
+                    <div className="mt-0.5 text-xs leading-relaxed text-white/80">
+                      {loginToast.message}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setLoginToast(null)}
+                    aria-label="Dismiss notification"
+                    className="rounded-lg p-1 text-white/50 transition hover:bg-white/10 hover:text-white"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="h-1 w-full bg-white/10">
+                  <div
+                    className="h-full bg-[#e50914]"
+                    style={{ animation: "zigmaaToastShrink 4.5s linear forwards" }}
+                  />
+                </div>
+              </div>,
+              document.body,
+            )}
 
           <form onSubmit={onLoginSubmit} className="space-y-3.5">
             {/* Email Field - Pill with Mail Icon */}
@@ -475,7 +517,7 @@ export function LoginForm() {
                 <button
                   type="button"
                   onClick={() => {
-                    setError(null);
+                    setLoginToast(null);
                     setForgotSent(false);
                     setView("forgot");
                   }}
@@ -510,7 +552,7 @@ export function LoginForm() {
               <button
                 type="button"
                 onClick={() => {
-                  setError(null);
+                  setLoginToast(null);
                   setSignUpSent(false);
                   setSignUpError(null);
                   setView("signup");
