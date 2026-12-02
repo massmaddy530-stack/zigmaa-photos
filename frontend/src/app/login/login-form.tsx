@@ -52,19 +52,19 @@ function GoogleIcon() {
 
 function BrandHeader() {
   return (
-    <div className="mb-4 text-center select-none flex flex-col items-center">
+    <div className="mb-2 text-center select-none flex flex-col items-center">
       <img
         src="/zigmaa-logo.png"
         alt="Zigmaa Moments"
-        width={180}
-        height={62}
-        style={{ maxHeight: "56px", maxWidth: "180px", width: "auto", height: "auto" }}
-        className="mx-auto h-12 sm:h-14 w-auto max-w-[180px] object-contain drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]"
+        width={160}
+        height={52}
+        style={{ maxHeight: "44px", maxWidth: "160px", width: "auto", height: "auto" }}
+        className="mx-auto h-10 sm:h-11 w-auto max-w-[160px] object-contain drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]"
       />
-      <p className="mt-1 text-[11px] font-medium tracking-wide text-white/70">
+      <p className="mt-0.5 text-[11px] font-medium tracking-wide text-white/70">
         Event Photo Management Platform
       </p>
-      <div className="flex items-center justify-center gap-3 my-3.5 w-full">
+      <div className="flex items-center justify-center gap-3 my-2 w-full">
         <span className="h-px w-10 bg-white/20" />
         <span className="h-1.5 w-1.5 rotate-45 bg-[#e50914]" />
         <span className="h-px w-10 bg-white/20" />
@@ -414,13 +414,13 @@ export function LoginForm() {
           Matches user's reference mockup (Image 2)
       ======================================================== */}
       {view === "login" && (
-        <div className="space-y-4 animate-fade-in">
+        <div className="space-y-3 animate-fade-in">
           {/* Brand Logo, Tagline & Diamond Separator */}
           <BrandHeader />
 
           {/* Heading */}
-          <div className="space-y-1 text-center">
-            <h1 className="text-2xl font-bold tracking-tight text-white">
+          <div className="space-y-0.5 text-center">
+            <h1 className="text-xl font-bold tracking-tight text-white">
               Sign in to your studio
             </h1>
             <p className="text-xs text-white/60">
@@ -464,7 +464,7 @@ export function LoginForm() {
               document.body,
             )}
 
-          <form onSubmit={onLoginSubmit} className="space-y-3.5">
+          <form onSubmit={onLoginSubmit} className="space-y-2.5">
             {/* Email Field - Pill with Mail Icon */}
             <div>
               <label htmlFor="login-email" className="sr-only">
@@ -484,13 +484,13 @@ export function LoginForm() {
                   placeholder="Enter your email address"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  className="w-full rounded-full border border-white/15 bg-white/[0.07] hover:bg-white/[0.1] pl-11 pr-4 py-3 text-sm text-white placeholder:text-white/40 shadow-inner transition-all focus:border-[#e50914] focus:bg-white/[0.1] focus:outline-none focus:ring-1 focus:ring-[#e50914]"
+                  className="w-full rounded-full border border-white/15 bg-white/[0.07] hover:bg-white/[0.1] pl-11 pr-4 py-2.5 text-sm text-white placeholder:text-white/40 shadow-inner transition-all focus:border-[#e50914] focus:bg-white/[0.1] focus:outline-none focus:ring-1 focus:ring-[#e50914]"
                 />
               </div>
             </div>
 
             {/* Password Field - Pill with Lock Icon and Eye Toggle */}
-            <div className="space-y-1.5">
+            <div className="space-y-1">
               <label htmlFor="login-password" className="sr-only">
                 Password
               </label>
@@ -507,7 +507,7 @@ export function LoginForm() {
                   placeholder="Enter your password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full rounded-full border border-white/15 bg-white/[0.07] hover:bg-white/[0.1] pl-11 pr-11 py-3 text-sm text-white placeholder:text-white/40 shadow-inner transition-all focus:border-[#e50914] focus:bg-white/[0.1] focus:outline-none focus:ring-1 focus:ring-[#e50914]"
+                  className="w-full rounded-full border border-white/15 bg-white/[0.07] hover:bg-white/[0.1] pl-11 pr-11 py-2.5 text-sm text-white placeholder:text-white/40 shadow-inner transition-all focus:border-[#e50914] focus:bg-white/[0.1] focus:outline-none focus:ring-1 focus:ring-[#e50914]"
                 />
                 <button
                   type="button"
@@ -539,7 +539,7 @@ export function LoginForm() {
             <button
               type="submit"
               disabled={busy}
-              className="w-full rounded-full bg-gradient-to-r from-red-600 via-red-500 to-red-600 py-3 text-center text-sm font-semibold tracking-wide text-white shadow-[0_4px_24px_rgba(229,9,20,0.5)] transition-all hover:brightness-110 active:scale-[0.99] disabled:opacity-50 cursor-pointer"
+              className="w-full rounded-full bg-gradient-to-r from-red-600 via-red-500 to-red-600 py-2.5 text-center text-sm font-semibold tracking-wide text-white shadow-[0_4px_24px_rgba(229,9,20,0.5)] transition-all hover:brightness-110 active:scale-[0.99] disabled:opacity-50 cursor-pointer"
             >
               {busy ? "Signing in..." : "Sign In →"}
             </button>
@@ -551,14 +551,14 @@ export function LoginForm() {
                   ? "/api/auth/google/start"
                   : `/api/auth/google/start?next=${encodeURIComponent(next)}`
               }
-              className="flex w-full items-center justify-center gap-2.5 rounded-full border border-white/15 bg-white/[0.06] hover:bg-white/[0.12] py-3 text-center text-sm font-medium text-white shadow-sm transition-all active:scale-[0.99]"
+              className="flex w-full items-center justify-center gap-2.5 rounded-full border border-white/15 bg-white/[0.06] hover:bg-white/[0.12] py-2.5 text-center text-sm font-medium text-white shadow-sm transition-all active:scale-[0.99]"
             >
               <GoogleIcon />
               <span>Sign in with Google</span>
             </a>
 
             {/* Footer: Not a Member ? Sign Up */}
-            <div className="pt-2 text-center text-xs text-white/60">
+            <div className="pt-1 text-center text-xs text-white/60">
               <span>Not a Member ? </span>
               <button
                 type="button"
