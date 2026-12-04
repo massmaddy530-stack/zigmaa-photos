@@ -84,7 +84,7 @@ function getCameraGuide(
           `Choose Login Method: Normal, then enter Username (${username || "from left"}) & Password.`,
           "Enable Automatic Transfer so every shot uploads immediately in full original quality.",
         ],
-        note: "Direct FTP works on port 2121 over Wi-Fi or mobile hotspot.",
+        note: "Direct FTP works on port 21 over Wi-Fi or mobile hotspot.",
       };
     case "sony_ftp":
       return {
@@ -167,8 +167,13 @@ function getCameraGuide(
   }
 }
 
-function generatePassword(length = 12): string {
-  const chars = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+function suggestUsername(ev?: { name?: string; slug?: string }): string {
+  const raw = (ev?.name || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+  return raw ? raw.slice(0, 12) : "studio";
+}
+
+function generatePassword(length = 8): string {
+  const chars = "abcdefghijkmnpqrstuvwxyz23456789";
   let out = "";
   for (let i = 0; i < length; i++) {
     out += chars[Math.floor(Math.random() * chars.length)];
@@ -210,7 +215,7 @@ export default function CameraSettingsPage() {
     allowGuestBrowseAll: true,
     ftpEnabled: true,
     ftpHost: "ftp.zigmaamoments.com",
-    ftpPort: 2121,
+    ftpPort: 21,
     ftpPassiveMode: true,
     ftpUsername: "",
     ftpPassword: generatePassword(),
@@ -251,10 +256,10 @@ export default function CameraSettingsPage() {
           };
           if (!merged.targetEventId && defaultEvent) {
             merged.targetEventId = defaultEvent.id;
-            merged.ftpUsername = `ev_${defaultEvent.slug}`;
+            merged.ftpUsername = suggestUsername(defaultEvent);
           } else if (merged.targetEventId && !merged.ftpUsername) {
             const matched = evRes.items.find((e) => e.id === merged.targetEventId);
-            if (matched) merged.ftpUsername = `ev_${matched.slug}`;
+            if (matched) merged.ftpUsername = suggestUsername(matched);
           }
           if (!CAMERA_OPTIONS.some((o) => o.value === merged.cameraModel)) {
             merged.cameraModel = "canon_ftp";
@@ -296,7 +301,7 @@ export default function CameraSettingsPage() {
     setSettings((prev) => ({
       ...prev,
       targetEventId: eventId,
-      ftpUsername: ev ? `ev_${ev.slug}` : prev.ftpUsername,
+      ftpUsername: ev ? suggestUsername(ev) : prev.ftpUsername,
     }));
   };
 
@@ -544,7 +549,7 @@ export default function CameraSettingsPage() {
                     ) : (
                       events.map((ev) => (
                         <option key={ev.id} value={ev.id}>
-                          {ev.name} ({ev.slug})
+                          {ev.name}
                         </option>
                       ))
                     )}
@@ -596,7 +601,7 @@ export default function CameraSettingsPage() {
                           onChange={(e) =>
                             setSettings((s) => ({
                               ...s,
-                              ftpPort: Number(e.target.value) || 2121,
+                              ftpPort: Number(e.target.value) || 21,
                             }))
                           }
                         />
@@ -614,7 +619,7 @@ export default function CameraSettingsPage() {
                           onChange={(e) =>
                             setSettings((s) => ({ ...s, ftpUsername: e.target.value }))
                           }
-                          placeholder="ev_event_slug"
+                          placeholder="e.g. wedding01"
                         />
                         <CopyButton value={settings.ftpUsername} label="FTP Username" />
                       </div>

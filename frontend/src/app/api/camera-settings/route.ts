@@ -29,7 +29,7 @@ const DEFAULT_SETTINGS: CameraSettingsPayload = {
   allowGuestBrowseAll: true,
   ftpEnabled: true,
   ftpHost: "ftp.zigmaamoments.com",
-  ftpPort: 2121,
+  ftpPort: 21,
   ftpPassiveMode: true,
   ftpUsername: "",
   ftpPassword: "",
