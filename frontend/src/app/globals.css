@@ -87,26 +87,26 @@ body {
 
 /* Zigmaa Moments Recommended Background Theme & Glassmorphism Cards */
 .dashboard-background {
-  min-height: 100vh;
+  min-height: 100dvh;
   background-color: #F5F7FA;
   background-image:
     radial-gradient(
       ellipse at top right,
-      rgba(230, 0, 18, 0.08),
+      rgba(230, 0, 18, 0.06),
       transparent 45%
     ),
     radial-gradient(
       ellipse at bottom left,
-      rgba(230, 0, 18, 0.05),
+      rgba(230, 0, 18, 0.04),
       transparent 40%
     ),
-    url("data:image/svg+xml,%3Csvg width='90' height='90' viewBox='0 0 90 90' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23e60012' stroke-width='1.2' stroke-opacity='0.035'%3E%3Crect x='10' y='20' width='26' height='20' rx='4'/%3E%3Ccircle cx='23' cy='30' r='5.5'/%3E%3Cpath d='M17 20l2.5-4.5h9l2.5 4.5'/%3E%3Crect x='52' y='50' width='24' height='20' rx='3'/%3E%3Cpath d='M56 64l4.5-4.5 4 4 5-6 3.5 4.5'/%3E%3Ccircle cx='58' cy='56' r='1.8'/%3E%3C/g%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg width='90' height='90' viewBox='0 0 90 90' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23e60012' stroke-width='1.2' stroke-opacity='0.025'%3E%3Crect x='10' y='20' width='26' height='20' rx='4'/%3E%3Ccircle cx='23' cy='30' r='5.5'/%3E%3Cpath d='M17 20l2.5-4.5h9l2.5 4.5'/%3E%3Crect x='52' y='50' width='24' height='20' rx='3'/%3E%3Cpath d='M56 64l4.5-4.5 4 4 5-6 3.5 4.5'/%3E%3Ccircle cx='58' cy='56' r='1.8'/%3E%3C/g%3E%3C/svg%3E"),
     linear-gradient(
       135deg,
       #FFFFFF,
       #F5F7FA
     );
-  background-attachment: fixed;
+  background-attachment: scroll;
 }
 
 .dashboard-card {

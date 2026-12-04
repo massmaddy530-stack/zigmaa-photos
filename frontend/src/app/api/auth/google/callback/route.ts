@@ -81,7 +81,7 @@ export async function GET(req: NextRequest) {
     }
     const existingUser = (await findUserAsync(cleanEmail)) || findUserByEmail(cleanEmail);
     const plan = await getStudioPlanInDb(cleanEmail);
-    if (!existingUser && !plan) {
+    if (!existingUser && !plan && !google.allowedEmails.has(cleanEmail)) {
       return fail("not_allowed");
     }
     if (plan?.plan_status === "suspended") {

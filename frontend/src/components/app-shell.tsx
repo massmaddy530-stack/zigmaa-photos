@@ -102,23 +102,23 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-dvh dashboard-background">
       {/* Top Navigation Bar: Logo & Name in top-left, Plan Countdown + Profile in top-right */}
-      <header className="sticky top-0 z-30 border-b border-[#E2E8F0]/80 bg-white/80 backdrop-blur-md">
-        <div className="flex h-16 w-full items-center justify-between px-4 sm:px-6 lg:px-8">
-          <Link href="/dashboard" className="transition-opacity hover:opacity-90">
+      <header className="sticky top-0 z-30 border-b border-[#E2E8F0]/80 bg-white/90 backdrop-blur-md">
+        <div className="flex h-16 w-full items-center justify-between gap-2 px-3 sm:px-6 lg:px-8">
+          <Link href="/dashboard" className="min-w-0 shrink-0 transition-opacity hover:opacity-90">
             <Logo />
           </Link>
-          <div className="flex items-center gap-2.5 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             {planBadge && (
               <Link
                 href="/dashboard/plans"
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition-colors",
+                  "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors sm:px-3 sm:text-xs",
                   planBadge.urgent
                     ? "border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
                     : "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100",
                 )}
               >
-                <Clock className="h-3.5 w-3.5 shrink-0" />
+                <Clock className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" />
                 <span>{planBadge.text}</span>
               </Link>
             )}

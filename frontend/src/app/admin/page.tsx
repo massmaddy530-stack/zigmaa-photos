@@ -532,7 +532,7 @@ export default function SuperAdminPage() {
   }
 
   return (
-    <div className="h-dvh overflow-hidden dashboard-background flex flex-col lg:flex-row">
+    <div className="min-h-dvh lg:h-dvh lg:overflow-hidden dashboard-background flex flex-col lg:flex-row">
       {/* Mobile Slide-Over Sidebar */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
@@ -705,25 +705,25 @@ export default function SuperAdminPage() {
         </div>
       </aside>
 
-      {/* Main Column (Scrolls Independently) */}
-      <div className="flex h-full min-w-0 flex-1 flex-col overflow-y-auto">
+      {/* Main Column (Scrolls Independently on Desktop, Natural Document Scroll on Mobile) */}
+      <div className="flex min-w-0 flex-1 flex-col lg:h-full lg:overflow-y-auto">
         {/* Top Bar */}
-        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between border-b border-line bg-white/90 px-4 backdrop-blur-md sm:px-6 lg:px-8">
-          <div className="flex items-center gap-3">
+        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-2 border-b border-line bg-white/95 px-3 backdrop-blur-md sm:px-6 lg:px-8">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Open menu"
-              className="rounded-lg border border-line bg-white p-1.5 text-ink hover:bg-canvas lg:hidden"
+              className="shrink-0 rounded-lg border border-line bg-white p-1.5 text-ink hover:bg-canvas lg:hidden"
             >
               <Menu className="h-4 w-4" />
             </button>
-            <h1 className="font-display text-lg font-semibold text-ink sm:text-xl">
+            <h1 className="truncate font-display text-base font-semibold text-ink sm:text-xl">
               {sectionTitle}
             </h1>
           </div>
 
-          <div className="flex items-center gap-2.5 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <Button
               variant="outline"
               size="sm"
@@ -733,37 +733,13 @@ export default function SuperAdminPage() {
             >
               <span className="hidden sm:inline">Refresh</span>
             </Button>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700">
+            <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700">
               <ShieldCheck className="h-3.5 w-3.5" />
               Super Admin
             </span>
             <ProfileMenu />
           </div>
         </header>
-
-        {/* Mobile Nav Bar */}
-        <div className="flex gap-1.5 overflow-x-auto border-b border-line bg-white px-4 py-2.5 lg:hidden">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = section === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setSection(item.id)}
-                className={cn(
-                  "inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors",
-                  active
-                    ? "bg-[#e50914] text-white"
-                    : "bg-canvas text-ink/80 hover:text-ink",
-                )}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
 
         {/* Page Body */}
         <main className="flex-1 space-y-6 p-4 sm:p-6 lg:p-8">
