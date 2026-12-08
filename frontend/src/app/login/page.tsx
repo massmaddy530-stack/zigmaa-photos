@@ -5,7 +5,9 @@ import { LoginForm } from "./login-form";
 
 export const metadata: Metadata = {
   title: { absolute: "Sign in · Zigmaa Moments" },
-  robots: { index: false },
+  description:
+    "Sign in to Zigmaa Moments — AI event photo sharing, guest selfie face match, and direct camera FTP for photography studios.",
+  alternates: { canonical: "https://zigmaamoments.com/login" },
 };
 
 export default async function LoginPage() {
