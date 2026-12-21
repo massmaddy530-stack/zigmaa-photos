@@ -254,12 +254,14 @@ export default function CameraSettingsPage() {
             ...prev,
             ...loaded,
           };
-          if (!merged.targetEventId && defaultEvent) {
-            merged.targetEventId = defaultEvent.id;
-            merged.ftpUsername = suggestUsername(defaultEvent);
-          } else if (merged.targetEventId && !merged.ftpUsername) {
-            const matched = evRes.items.find((e) => e.id === merged.targetEventId);
-            if (matched) merged.ftpUsername = suggestUsername(matched);
+          const matched = evRes.items.find((e) => e.id === merged.targetEventId);
+          if (!matched) {
+            merged.targetEventId = defaultEvent ? defaultEvent.id : "";
+            if (defaultEvent && !merged.ftpUsername) {
+              merged.ftpUsername = suggestUsername(defaultEvent);
+            }
+          } else if (!merged.ftpUsername) {
+            merged.ftpUsername = suggestUsername(matched);
           }
           if (!CAMERA_OPTIONS.some((o) => o.value === merged.cameraModel)) {
             merged.cameraModel = "canon_ftp";
