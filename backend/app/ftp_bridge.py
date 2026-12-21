@@ -52,7 +52,7 @@ class CameraSettingsAuthorizer(DummyAuthorizer):
         self._engine = db_engine
         self._base_tmp = base_tmp
         self._lock = threading.Lock()
-        self._cache: dict[str, dict] = {}
+        self._cache: dict[str, list[dict]] = {}
         self._last_refresh = 0.0
 
     def _refresh_cache(self) -> None:
@@ -67,7 +67,7 @@ class CameraSettingsAuthorizer(DummyAuthorizer):
                     rows = conn.execute(
                         text("SELECT user_key, config_json FROM public.camera_settings")
                     ).fetchall()
-                new_cache: dict[str, dict] = {}
+                new_cache: dict[str, list[dict]] = {}
                 for _user_key, cfg_raw in rows:
                     try:
                         cfg = json.loads(cfg_raw)
@@ -79,11 +79,11 @@ class CameraSettingsAuthorizer(DummyAuthorizer):
                     pwd = cfg.get("ftpPassword") or ""
                     event_id = (cfg.get("targetEventId") or "").strip()
                     if uname and pwd and event_id:
-                        new_cache[uname] = {
+                        new_cache.setdefault(uname, []).append({
                             "password": pwd,
                             "event_id": event_id,
                             "cloud_only": bool(cfg.get("cloudOnlyMode", True)),
-                        }
+                        })
                 self._cache = new_cache
                 self._last_refresh = time.monotonic()
             except Exception as exc:
@@ -93,10 +93,15 @@ class CameraSettingsAuthorizer(DummyAuthorizer):
         if username == "anonymous":
             raise AuthenticationFailed("Anonymous login disabled")
         self._refresh_cache()
-        entry = self._cache.get(username)
-        if not entry or not hmac.compare_digest(password.encode(), entry["password"].encode()):
+        candidates = self._cache.get(username, [])
+        entry = next(
+            (c for c in candidates if hmac.compare_digest(password.encode(), c["password"].encode())),
+            None,
+        )
+        if not entry:
             raise AuthenticationFailed("Invalid FTP username or password")
 
+        handler._matched_event_id = entry["event_id"]
         home_dir = self._base_tmp / entry["event_id"]
         home_dir.mkdir(parents=True, exist_ok=True)
         # Register/update dynamic user entry for pyftpdlib session
@@ -104,8 +109,12 @@ class CameraSettingsAuthorizer(DummyAuthorizer):
             self.remove_user(username)
         self.add_user(username, entry["password"], str(home_dir), perm="elradfmwMT")
 
-    def get_event_id(self, username: str) -> str | None:
-        return self._cache.get(username, {}).get("event_id")
+    def get_event_id(self, username: str, handler=None) -> str | None:
+        matched = getattr(handler, "_matched_event_id", None) if handler is not None else None
+        if matched:
+            return matched
+        candidates = self._cache.get(username, [])
+        return candidates[0]["event_id"] if candidates else None
 
 
 class CloudUploadFTPHandler(FTPHandler):
@@ -122,7 +131,7 @@ class CloudUploadFTPHandler(FTPHandler):
             path.unlink(missing_ok=True)
             return
 
-        event_id = self.authorizer.get_event_id(self.username)
+        event_id = self.authorizer.get_event_id(self.username, self)
         if not event_id:
             logger.warning("No targetEventId for FTP user %s; dropping %s", self.username, path.name)
             path.unlink(missing_ok=True)

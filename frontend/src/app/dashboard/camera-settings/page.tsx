@@ -93,9 +93,9 @@ function getCameraGuide(
         steps: [
           "Connect camera to Venue Wi-Fi or Phone Hotspot via Network → Wi-Fi Connect.",
           "Open Network → Transfer/Remote → FTP Transfer Func → FTP Server Settings.",
-          `Enter Host Name: ${host}, Port: ${port}, and Passive Mode: On.`,
+          `Enter Host Name: ${host}, Port: ${port}, Passive Mode: On, and Secure Protocol: Off.`,
           `Enter User (${username || "from left"}) & Password under User Info Settings.`,
-          "Turn On Auto FTP Transfer — photos upload automatically after each shutter click.",
+          "Turn On Auto FTP Transfer and set Transfer Target / File Format to JPEG (RAW files are skipped).",
         ],
         note: "Tip: Set File Format to JPEG (or RAW+JPEG with JPEG transfer) for instant guest matching.",
       };
