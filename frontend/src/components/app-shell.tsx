@@ -13,6 +13,7 @@ import {
   type FolderSyncSnapshot,
 } from "@/lib/folder-sync";
 
+import { AiAssistant } from "./ai-assistant";
 import { ProfileMenu } from "./profile-menu";
 
 export function Logo({ className }: { className?: string; admin?: boolean }) {
@@ -184,6 +185,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </button>
         </div>
       )}
+      {!showLockScreen && <AiAssistant offsetForSync={syncSnap.watching} />}
     </div>
   );
 }
