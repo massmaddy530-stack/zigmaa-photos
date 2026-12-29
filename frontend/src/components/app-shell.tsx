@@ -13,8 +13,8 @@ import {
   type FolderSyncSnapshot,
 } from "@/lib/folder-sync";
 
-import { AiAssistant } from "./ai-assistant";
 import { ProfileMenu } from "./profile-menu";
+import { ZigmaaAiMascot } from "./zigmaa-ai-mascot";
 
 export function Logo({ className }: { className?: string; admin?: boolean }) {
   return (
@@ -109,6 +109,18 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Logo />
           </Link>
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+            <Link
+              href="/dashboard/ai"
+              className={cn(
+                "inline-flex items-center gap-2 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-semibold transition-all sm:px-3",
+                pathname === "/dashboard/ai"
+                  ? "border-[#e11d48] bg-rose-50 text-[#e11d48] shadow-sm"
+                  : "border-[#E2E8F0] bg-white text-ink hover:border-rose-300 hover:bg-rose-50/70",
+              )}
+            >
+              <ZigmaaAiMascot size="sm" />
+              <span className="hidden sm:inline">Zigmaa AI</span>
+            </Link>
             {planBadge && (
               <Link
                 href="/dashboard/plans"
@@ -185,7 +197,6 @@ export function AppShell({ children }: { children: ReactNode }) {
           </button>
         </div>
       )}
-      {!showLockScreen && <AiAssistant offsetForSync={syncSnap.watching} />}
     </div>
   );
 }
