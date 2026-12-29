@@ -292,7 +292,7 @@ export default function ZigmaaAiPage() {
                   onChange={(e) => setInput(e.target.value)}
                   placeholder="Ask Zigmaa AI or give a task (e.g. Create wedding event)..."
                   disabled={busy}
-                  className="h-11 flex-1 bg-transparent text-sm text-ink placeholder:text-slate-400 focus:outline-none"
+                  className="h-11 flex-1 border-0 bg-transparent text-sm text-ink placeholder:text-slate-400 outline-none focus:outline-none focus-visible:outline-none focus:ring-0"
                 />
                 <button
                   type="submit"
@@ -366,7 +366,7 @@ export default function ZigmaaAiPage() {
                   onChange={(e) => setInput(e.target.value)}
                   placeholder="Message Zigmaa AI..."
                   disabled={busy}
-                  className="h-10 flex-1 bg-transparent text-sm text-ink placeholder:text-slate-400 focus:outline-none"
+                  className="h-10 flex-1 border-0 bg-transparent text-sm text-ink placeholder:text-slate-400 outline-none focus:outline-none focus-visible:outline-none focus:ring-0"
                 />
                 <button
                   type="submit"

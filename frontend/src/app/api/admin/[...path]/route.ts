@@ -245,8 +245,14 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
               return userEventIds.has(id) || (owner && owner === userEmail);
             });
           }
-          data.events = userEventIds.size;
           const userEvents: Array<Record<string, unknown>> = Array.isArray(data.recent_events) ? data.recent_events : [];
+          const liveEventIds = new Set(userEvents.map((e) => String(e.id || "")).filter(Boolean));
+          for (const staleId of userEventIds) {
+            if (!liveEventIds.has(staleId)) {
+              void removeUserEvent(userEmail, staleId);
+            }
+          }
+          data.events = userEvents.length;
           data.active_events = userEvents.filter((e) => e.status === "active").length;
           data.photos = userEvents.reduce((sum, e) => {
             const c = e.counts as Record<string, unknown> | undefined;
@@ -269,7 +275,7 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
             return sum + (Number(c?.failed) || 0);
           }, 0);
 
-          data.photo_timeline = await getUserPhotoTimeline(userEmail, userEventIds);
+          data.photo_timeline = await getUserPhotoTimeline(userEmail, liveEventIds);
         }
       }
       return NextResponse.json(data, { status: 200, headers: resHeaders });

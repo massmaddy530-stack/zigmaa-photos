@@ -112,6 +112,8 @@ export async function saveUserToDb(user: StoredUser): Promise<boolean> {
   if (!pool) return false;
 
   try {
+    await ensureStudioSchema();
+    await pool.query(`DELETE FROM public.deleted_studios WHERE LOWER(email) = LOWER($1)`, [user.email]);
     await pool.query(
       `INSERT INTO public.users (id, email, password_hash, name, company, contact, picture, role, created_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)

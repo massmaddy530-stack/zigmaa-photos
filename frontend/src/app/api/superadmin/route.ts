@@ -9,6 +9,7 @@ import {
   updateStudioPlanInDb,
 } from "@/lib/auth/db";
 import { getAllUsers, deleteUserFromStore } from "@/lib/auth/user-store";
+import { removeUserEvent } from "@/lib/auth/user-events";
 import { hasCsrfHeader, isSameOrigin } from "@/lib/auth/request";
 import { verifyMiddlewareSession, verifySessionToken } from "@/lib/auth/session";
 import { API_BASE_URL, authConfig, SESSION_COOKIE, SESSION_MAX_AGE_S } from "@/lib/server-config";
@@ -249,6 +250,7 @@ export async function DELETE(req: NextRequest) {
   if (!res.ok) {
     return NextResponse.json({ error: "Failed to delete event" }, { status: res.status });
   }
+  await removeUserEvent(auth.email, eventId).catch(() => {});
   return NextResponse.json({ ok: true });
 }
 
@@ -315,7 +317,10 @@ export async function POST(req: NextRequest) {
           },
         },
       ).catch(() => null);
-      if (res?.ok) deleted++;
+      if (res?.ok) {
+        await removeUserEvent(auth.email, rawId.trim()).catch(() => {});
+        deleted++;
+      }
     }
     return NextResponse.json({ ok: true, deleted });
   }

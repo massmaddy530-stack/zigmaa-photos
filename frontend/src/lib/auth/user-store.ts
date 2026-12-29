@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import initialUsersJson from "../../../data/users.json";
-import { findUserInDb, saveUserToDb, updateUserPasswordInDb, updateUserProfileInDb } from "./db";
+import { findUserInDb, isStudioDeletedInDb, saveUserToDb, updateUserPasswordInDb, updateUserProfileInDb } from "./db";
 
 export interface StoredUser {
   id: string;
@@ -129,12 +129,7 @@ export async function findUserAsync(email: string): Promise<StoredUser | null> {
 
 const STUDIO_DEFAULT_EMAILS = new Set([
   "admin",
-  "massmaddy530@gmail.com",
-  "madhavansep28@gmail.com",
   "zigmaatech@gmail.com",
-  "zigmaatechreport@gmail.com",
-  "mdthoufiq0507@gmail.com",
-  "thoufiqarsath84@gmail.com",
 ]);
 
 export function isEmailRegistered(email: string): boolean {
@@ -154,9 +149,16 @@ export function isEmailRegistered(email: string): boolean {
 
 export async function isEmailRegisteredAsync(email: string): Promise<boolean> {
   const norm = email.trim().toLowerCase();
+  if (await isStudioDeletedInDb(norm)) return false;
   const dbUser = await findUserInDb(norm);
   if (dbUser) return true;
-  return isEmailRegistered(email);
+  if (STUDIO_DEFAULT_EMAILS.has(norm)) return true;
+  const envEmails = (process.env.ADMIN_GOOGLE_EMAILS || "")
+    .replace(/^["']|["']$/g, "")
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  return envEmails.includes(norm);
 }
 
 export function saveUser(user: StoredUser): void {
