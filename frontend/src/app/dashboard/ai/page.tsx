@@ -1,16 +1,39 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowUp, ChevronLeft, Loader2, MessageSquare, Plus, Trash2, X } from "lucide-react";
+import {
+  ArrowUp,
+  ChevronLeft,
+  FileText,
+  Image as ImageIcon,
+  Loader2,
+  MessageSquare,
+  Mic,
+  MicOff,
+  Plus,
+  Trash2,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ZigmaaAiMascot } from "@/components/zigmaa-ai-mascot";
 import { CSRF_HEADER } from "@/lib/api";
 import { cn } from "@/lib/format";
 
+interface ChatAttachment {
+  name: string;
+  mimeType: string;
+  dataBase64?: string;
+  textContent?: string;
+  previewUrl?: string;
+}
+
 interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   text: string;
+  attachments?: ChatAttachment[];
 }
 
 interface ChatSession {
@@ -18,6 +41,17 @@ interface ChatSession {
   title: string;
   messages: ChatMessage[];
   updatedAt: number;
+}
+
+interface SpeechRecLike {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
 }
 
 const STORAGE_KEY = "zigmaa_ai_chats_v1";
@@ -50,13 +84,45 @@ function renderTextWithLinks(text: string) {
   });
 }
 
+async function readFileAttachment(file: File): Promise<ChatAttachment | null> {
+  if (file.size > 5 * 1024 * 1024) return null;
+  if (file.type.startsWith("image/") || file.type === "application/pdf") {
+    const dataUrl = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => resolve("");
+      reader.readAsDataURL(file);
+    });
+    const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : "";
+    if (!base64) return null;
+    return {
+      name: file.name || "screenshot.png",
+      mimeType: file.type,
+      dataBase64: base64,
+      previewUrl: file.type.startsWith("image/") ? dataUrl : undefined,
+    };
+  }
+  const textContent = await file.text().catch(() => "");
+  if (!textContent) return null;
+  return {
+    name: file.name,
+    mimeType: file.type || "text/plain",
+    textContent: textContent.slice(0, 12000),
+  };
+}
+
 export default function ZigmaaAiPage() {
   const [chats, setChats] = useState<ChatSession[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [input, setInput] = useState("");
+  const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [busy, setBusy] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [speakReplies, setSpeakReplies] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const speechRef = useRef<SpeechRecLike | null>(null);
 
   useEffect(() => {
     try {
@@ -68,12 +134,26 @@ export default function ZigmaaAiPage() {
         }
       }
     } catch {}
+    return () => {
+      try {
+        speechRef.current?.stop();
+        window.speechSynthesis?.cancel();
+      } catch {}
+    };
   }, []);
 
   const persistChats = (next: ChatSession[]) => {
     setChats(next);
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next.slice(0, 20)));
+      // Strip heavy base64 previews before saving history to localStorage
+      const light = next.slice(0, 20).map((c) => ({
+        ...c,
+        messages: c.messages.map((m) => ({
+          ...m,
+          attachments: m.attachments?.map((a) => ({ name: a.name, mimeType: a.mimeType })),
+        })),
+      }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(light));
     } catch {}
   };
 
@@ -87,6 +167,7 @@ export default function ZigmaaAiPage() {
   function startNewChat() {
     setActiveId(null);
     setInput("");
+    setAttachments([]);
     setSidebarOpen(false);
   }
 
@@ -96,11 +177,76 @@ export default function ZigmaaAiPage() {
     if (activeId === id) setActiveId(null);
   }
 
+  function speakText(text: string) {
+    if (!speakReplies || typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const clean = text.replace(/https?:\/\/\S+/g, "").replace(/\/dashboard\S*/g, "").slice(0, 450);
+      if (!clean.trim()) return;
+      const utter = new SpeechSynthesisUtterance(clean);
+      utter.lang = "en-IN";
+      window.speechSynthesis.speak(utter);
+    } catch {}
+  }
+
+  function toggleVoice() {
+    if (listening) {
+      speechRef.current?.stop();
+      setListening(false);
+      return;
+    }
+    const win = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecLike;
+      webkitSpeechRecognition?: new () => SpeechRecLike;
+    };
+    const Rec = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!Rec) {
+      alert("Voice input is supported in Chrome or Edge browser.");
+      return;
+    }
+    const rec = new Rec();
+    rec.lang = "en-IN";
+    rec.interimResults = false;
+    rec.continuous = false;
+    rec.onresult = (e) => {
+      const transcript = Array.from(e.results)
+        .map((r) => r[0]?.transcript || "")
+        .join(" ")
+        .trim();
+      if (transcript) {
+        setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+      }
+    };
+    rec.onerror = () => setListening(false);
+    rec.onend = () => setListening(false);
+    speechRef.current = rec;
+    setListening(true);
+    rec.start();
+  }
+
+  async function handleFiles(files: FileList | File[]) {
+    const list = Array.from(files).slice(0, 4 - attachments.length);
+    const loaded: ChatAttachment[] = [];
+    for (const f of list) {
+      const item = await readFileAttachment(f);
+      if (item) loaded.push(item);
+    }
+    if (loaded.length) {
+      setAttachments((prev) => [...prev, ...loaded].slice(0, 4));
+    }
+  }
+
   async function sendMessage(textOverride?: string) {
     const trimmed = (textOverride ?? input).trim();
-    if (!trimmed || busy) return;
+    const currentAttachments = textOverride ? [] : attachments;
+    if ((!trimmed && currentAttachments.length === 0) || busy) return;
 
-    const userMsg: ChatMessage = { id: `${Date.now()}-u`, role: "user", text: trimmed };
+    const userMsg: ChatMessage = {
+      id: `${Date.now()}-u`,
+      role: "user",
+      text: trimmed || `Uploaded ${currentAttachments.map((a) => a.name).join(", ")}`,
+      attachments: currentAttachments,
+    };
     let targetId = activeId;
     let baseMessages: ChatMessage[] = [];
 
@@ -108,7 +254,7 @@ export default function ZigmaaAiPage() {
       targetId = `chat-${Date.now()}`;
       const newSession: ChatSession = {
         id: targetId,
-        title: trimmed.slice(0, 40),
+        title: (trimmed || currentAttachments[0]?.name || "New chat").slice(0, 40),
         messages: [userMsg],
         updatedAt: Date.now(),
       };
@@ -123,7 +269,10 @@ export default function ZigmaaAiPage() {
       persistChats(updated);
     }
 
-    if (!textOverride) setInput("");
+    if (!textOverride) {
+      setInput("");
+      setAttachments([]);
+    }
     setBusy(true);
 
     try {
@@ -131,7 +280,16 @@ export default function ZigmaaAiPage() {
         method: "POST",
         headers: { "Content-Type": "application/json", ...CSRF_HEADER },
         body: JSON.stringify({
-          messages: baseMessages.map((m) => ({ role: m.role, text: m.text })),
+          messages: baseMessages.map((m) => ({
+            role: m.role,
+            text: m.text,
+            attachments: m.attachments?.map((a) => ({
+              name: a.name,
+              mimeType: a.mimeType,
+              dataBase64: a.dataBase64,
+              textContent: a.textContent,
+            })),
+          })),
         }),
       });
       const data = await res.json().catch(() => null);
@@ -142,15 +300,13 @@ export default function ZigmaaAiPage() {
 
       const assistantMsg: ChatMessage = { id: `${Date.now()}-a`, role: "assistant", text: replyText };
       const finalMessages = [...baseMessages, assistantMsg];
-      setChats((prev) => {
-        const next = prev.map((c) =>
-          c.id === targetId ? { ...c, messages: finalMessages, updatedAt: Date.now() } : c,
-        );
-        try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(next.slice(0, 20)));
-        } catch {}
-        return next;
-      });
+      persistChats(
+        (chats.some((c) => c.id === targetId)
+          ? chats
+          : [{ id: targetId, title: userMsg.text.slice(0, 40), messages: baseMessages, updatedAt: Date.now() }, ...chats]
+        ).map((c) => (c.id === targetId ? { ...c, messages: finalMessages, updatedAt: Date.now() } : c)),
+      );
+      speakText(replyText);
     } catch {
       const errMsg: ChatMessage = {
         id: `${Date.now()}-e`,
@@ -164,8 +320,123 @@ export default function ZigmaaAiPage() {
     }
   }
 
+  const renderComposer = (hero: boolean) => (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void sendMessage();
+      }}
+      className={cn(
+        hero
+          ? "mt-7 w-full max-w-2xl rounded-3xl border border-rose-200/80 bg-slate-50/70 p-2 shadow-sm focus-within:border-[#e11d48] focus-within:bg-white focus-within:ring-4 focus-within:ring-rose-500/10"
+          : "mx-auto w-full max-w-3xl rounded-2xl border border-[#E2E8F0] bg-slate-50 p-1.5 focus-within:border-[#e11d48] focus-within:bg-white",
+      )}
+    >
+      {attachments.length > 0 && (
+        <div className="mb-1.5 flex flex-wrap gap-1.5 px-2 pt-1">
+          {attachments.map((att, i) => (
+            <span
+              key={`${att.name}-${i}`}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-2 py-1 text-xs text-slate-700"
+            >
+              {att.previewUrl ? (
+                <img src={att.previewUrl} alt={att.name} className="h-5 w-5 rounded object-cover" />
+              ) : att.mimeType.startsWith("image/") ? (
+                <ImageIcon className="h-3.5 w-3.5 text-[#e11d48]" />
+              ) : (
+                <FileText className="h-3.5 w-3.5 text-[#e11d48]" />
+              )}
+              <span className="max-w-[140px] truncate">{att.name}</span>
+              <button
+                type="button"
+                onClick={() => setAttachments((prev) => prev.filter((_, idx) => idx !== i))}
+                className="rounded-full p-0.5 text-slate-400 hover:bg-rose-50 hover:text-[#e11d48]"
+                aria-label="Remove attachment"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+
+      <div className="flex items-center gap-1.5 px-1.5">
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          disabled={busy || attachments.length >= 4}
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-rose-50 hover:text-[#e11d48] disabled:opacity-40"
+          title="Upload screenshot or file (images, PDF, text)"
+          aria-label="Attach screenshot or file"
+        >
+          <Plus className="h-4 w-4" />
+        </button>
+
+        <input
+          type="text"
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onPaste={(e) => {
+            const files = Array.from(e.clipboardData?.files ?? []);
+            if (files.length) {
+              e.preventDefault();
+              void handleFiles(files);
+            }
+          }}
+          placeholder={
+            listening
+              ? "Listening... speak now"
+              : hero
+              ? "Ask Zigmaa AI, paste a screenshot, or give a task..."
+              : "Message Zigmaa AI..."
+          }
+          disabled={busy}
+          style={{ outline: "none", boxShadow: "none" }}
+          className="h-10 flex-1 border-0 bg-transparent text-sm text-ink placeholder:text-slate-400 !outline-none focus:!outline-none focus-visible:!outline-none"
+        />
+
+        <button
+          type="button"
+          onClick={toggleVoice}
+          disabled={busy}
+          className={cn(
+            "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors",
+            listening
+              ? "animate-pulse bg-rose-100 text-[#e11d48]"
+              : "text-slate-500 hover:bg-rose-50 hover:text-[#e11d48]",
+          )}
+          title={listening ? "Stop listening" : "Voice input"}
+          aria-label={listening ? "Stop voice input" : "Start voice input"}
+        >
+          {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+        </button>
+
+        <button
+          type="submit"
+          disabled={busy || (!input.trim() && attachments.length === 0)}
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#e11d48] text-white transition-colors hover:bg-[#be123c] disabled:opacity-40"
+          aria-label="Send"
+        >
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4" />}
+        </button>
+      </div>
+    </form>
+  );
+
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-white">
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        accept="image/*,application/pdf,.txt,.csv,.json,.md,.log"
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files?.length) void handleFiles(e.target.files);
+          e.target.value = "";
+        }}
+      />
+
       {/* Left Chat History Sidebar */}
       <aside
         className={cn(
@@ -236,7 +507,7 @@ export default function ZigmaaAiPage() {
 
       {/* Main LLM Stage */}
       <section className="relative flex min-w-0 flex-1 flex-col bg-white">
-        {/* Top-left mobile menu + top-right close button */}
+        {/* Top bar: mobile menu + voice reply toggle + close */}
         <div className="flex items-center justify-between px-4 pt-3 md:justify-end">
           <div className="flex items-center gap-2 md:hidden">
             <button
@@ -257,54 +528,47 @@ export default function ZigmaaAiPage() {
             </button>
           </div>
 
-          <Link
-            href="/dashboard"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[#E2E8F0] text-slate-500 transition-colors hover:bg-slate-100 hover:text-ink"
-            title="Back to Dashboard"
-            aria-label="Close Zigmaa AI"
-          >
-            <X className="h-4 w-4" />
-          </Link>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (speakReplies) window.speechSynthesis?.cancel();
+                setSpeakReplies((v) => !v);
+              }}
+              className={cn(
+                "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors",
+                speakReplies
+                  ? "border-[#e11d48] bg-rose-50 text-[#e11d48]"
+                  : "border-[#E2E8F0] text-slate-500 hover:bg-slate-100 hover:text-ink",
+              )}
+              title="Read Zigmaa AI replies aloud"
+            >
+              {speakReplies ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
+              <span className="hidden sm:inline">{speakReplies ? "Voice On" : "Voice Off"}</span>
+            </button>
+
+            <Link
+              href="/dashboard"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[#E2E8F0] text-slate-500 transition-colors hover:bg-slate-100 hover:text-ink"
+              title="Back to Dashboard"
+              aria-label="Close Zigmaa AI"
+            >
+              <X className="h-4 w-4" />
+            </Link>
+          </div>
         </div>
 
         {messages.length === 0 ? (
-          /* Empty / Hero LLM State */
           <div className="flex flex-1 flex-col items-center justify-center px-4 py-8">
-            <ZigmaaAiMascot size="lg" thinking={busy} className="mb-6" />
+            <ZigmaaAiMascot size="lg" thinking={busy || listening} className="mb-6" />
             <h1 className="font-display text-2xl font-semibold text-ink sm:text-3xl">
               Hey! I&apos;m Zigmaa AI
             </h1>
             <p className="mt-1.5 text-center text-sm text-muted">
-              Ask me in English, Tanglish, or Tamil — I can manage events, check photos, FTP, and plans.
+              Speak, upload screenshots/files with +, or ask in English, Tanglish, or Tamil.
             </p>
 
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void sendMessage();
-              }}
-              className="mt-7 w-full max-w-2xl rounded-3xl border border-rose-200/80 bg-slate-50/70 p-2 shadow-sm focus-within:border-[#e11d48] focus-within:bg-white focus-within:ring-4 focus-within:ring-rose-500/10"
-            >
-              <div className="flex items-center gap-2 px-2">
-                <input
-                  type="text"
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  placeholder="Ask Zigmaa AI or give a task (e.g. Create wedding event)..."
-                  disabled={busy}
-                  style={{ outline: "none", boxShadow: "none" }}
-                  className="h-11 flex-1 border-0 bg-transparent text-sm text-ink placeholder:text-slate-400 !outline-none focus:!outline-none focus-visible:!outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={busy || !input.trim()}
-                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#e11d48] text-white transition-colors hover:bg-[#be123c] disabled:opacity-40"
-                  aria-label="Send"
-                >
-                  {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4" />}
-                </button>
-              </div>
-            </form>
+            {renderComposer(true)}
 
             <div className="mt-4 flex max-w-2xl flex-wrap items-center justify-center gap-2">
               {STARTER_PROMPTS.map((q) => (
@@ -320,7 +584,6 @@ export default function ZigmaaAiPage() {
             </div>
           </div>
         ) : (
-          /* Active Conversation View */
           <>
             <div className="flex-1 space-y-4 overflow-y-auto px-4 py-6 sm:px-8">
               <div className="mx-auto max-w-3xl space-y-4">
@@ -335,6 +598,28 @@ export default function ZigmaaAiPage() {
                           : "rounded-bl-sm border border-[#E2E8F0] bg-slate-50/70 text-slate-800",
                       )}
                     >
+                      {m.attachments && m.attachments.length > 0 && (
+                        <div className="mb-2 flex flex-wrap gap-1.5">
+                          {m.attachments.map((a, idx) =>
+                            a.previewUrl ? (
+                              <img
+                                key={idx}
+                                src={a.previewUrl}
+                                alt={a.name}
+                                className="max-h-40 rounded-xl border border-white/30 object-contain"
+                              />
+                            ) : (
+                              <span
+                                key={idx}
+                                className="inline-flex items-center gap-1 rounded-lg bg-white/20 px-2 py-0.5 text-xs"
+                              >
+                                <FileText className="h-3 w-3" />
+                                {a.name}
+                              </span>
+                            ),
+                          )}
+                        </div>
+                      )}
                       {m.role === "assistant" ? renderTextWithLinks(m.text) : m.text}
                     </div>
                   </div>
@@ -354,31 +639,7 @@ export default function ZigmaaAiPage() {
             </div>
 
             <div className="border-t border-[#E2E8F0] bg-white px-4 py-3 sm:px-8">
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void sendMessage();
-                }}
-                className="mx-auto flex max-w-3xl items-center gap-2 rounded-2xl border border-[#E2E8F0] bg-slate-50 px-3 py-1.5 focus-within:border-[#e11d48] focus-within:bg-white"
-              >
-                <input
-                  type="text"
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  placeholder="Message Zigmaa AI..."
-                  disabled={busy}
-                  style={{ outline: "none", boxShadow: "none" }}
-                  className="h-10 flex-1 border-0 bg-transparent text-sm text-ink placeholder:text-slate-400 !outline-none focus:!outline-none focus-visible:!outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={busy || !input.trim()}
-                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#e11d48] text-white transition-colors hover:bg-[#be123c] disabled:opacity-40"
-                  aria-label="Send"
-                >
-                  <ArrowUp className="h-4 w-4" />
-                </button>
-              </form>
+              {renderComposer(false)}
             </div>
           </>
         )}

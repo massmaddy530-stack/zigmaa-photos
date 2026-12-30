@@ -15,9 +15,17 @@ export const dynamic = "force-dynamic";
 
 const GEMINI_MODEL = "gemini-3.5-flash-lite";
 
+interface ChatAttachment {
+  name: string;
+  mimeType: string;
+  dataBase64?: string;
+  textContent?: string;
+}
+
 interface ChatTurn {
   role: "user" | "assistant";
   text: string;
+  attachments?: ChatAttachment[];
 }
 
 interface AuthContext {
@@ -288,10 +296,27 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Message is required." }, { status: 400 });
   }
 
-  const contents: Array<Record<string, unknown>> = messages.map((m) => ({
-    role: m.role === "assistant" ? "model" : "user",
-    parts: [{ text: String(m.text || "").slice(0, 4000) }],
-  }));
+  const contents: Array<Record<string, unknown>> = messages.map((m) => {
+    const parts: Array<Record<string, unknown>> = [];
+    const text = String(m.text || "").slice(0, 4000);
+    if (text) parts.push({ text });
+    if (Array.isArray(m.attachments)) {
+      for (const att of m.attachments.slice(0, 4)) {
+        if (att.dataBase64 && typeof att.mimeType === "string" && (att.mimeType.startsWith("image/") || att.mimeType === "application/pdf")) {
+          if (att.dataBase64.length <= 7_000_000) {
+            parts.push({ inlineData: { mimeType: att.mimeType, data: att.dataBase64 } });
+          }
+        } else if (att.textContent && typeof att.name === "string") {
+          parts.push({ text: `\n[Attached file: ${att.name}]\n${String(att.textContent).slice(0, 12000)}` });
+        }
+      }
+    }
+    if (!parts.length) parts.push({ text: "Please inspect the attached file." });
+    return {
+      role: m.role === "assistant" ? "model" : "user",
+      parts,
+    };
+  });
 
   try {
     for (let step = 0; step < 4; step++) {
