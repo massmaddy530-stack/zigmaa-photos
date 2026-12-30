@@ -18,9 +18,9 @@ import { ZigmaaAiMascot } from "./zigmaa-ai-mascot";
 
 export function Logo({ className }: { className?: string; admin?: boolean }) {
   return (
-    <span className={cn("inline-flex items-center gap-2.5", className)}>
-      <img src="/logo.png" alt="Zigmaa Logo" className="h-9 w-9 rounded-xl object-cover shadow-sm ring-1 ring-brand-500/20" />
-      <span className="font-display text-[21px] font-bold tracking-wide text-ink">
+    <span className={cn("inline-flex items-center gap-2", className)}>
+      <img src="/logo.png" alt="Zigmaa Logo" className="h-7 w-7 rounded-lg object-cover shadow-sm ring-1 ring-brand-500/20 sm:h-9 sm:w-9 sm:rounded-xl" />
+      <span className="font-display text-[17px] font-bold tracking-wide text-ink sm:text-[21px]">
         Zigmaa <span className="text-[var(--color-brand-500)]">Moments</span>
       </span>
     </span>
@@ -101,31 +101,31 @@ export function AppShell({ children }: { children: ReactNode }) {
   const showLockScreen = Boolean(lockedOut && !isPlansPage && !pathname.startsWith("/admin"));
 
   return (
-    <div className="min-h-dvh dashboard-background">
+    <div className="min-h-dvh overflow-x-hidden dashboard-background">
       {/* Top Navigation Bar: Logo & Name in top-left, Plan Countdown + Profile in top-right */}
       <header className="sticky top-0 z-30 border-b border-[#E2E8F0]/80 bg-white/90 backdrop-blur-md">
-        <div className="flex h-16 w-full items-center justify-between gap-2 px-3 sm:px-6 lg:px-8">
-          <Link href="/dashboard" className="min-w-0 shrink-0 transition-opacity hover:opacity-90">
+        <div className="flex h-14 w-full items-center justify-between gap-2 px-3 sm:h-16 sm:px-6 lg:px-8">
+          <Link href="/dashboard" className="min-w-0 shrink truncate transition-opacity hover:opacity-90">
             <Logo />
           </Link>
-          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
             <Link
               href="/dashboard/ai"
               className={cn(
-                "inline-flex items-center gap-2 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-semibold transition-all sm:px-3",
+                "hidden sm:inline-flex items-center gap-2 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-semibold transition-all",
                 pathname === "/dashboard/ai"
                   ? "border-[#e11d48] bg-rose-50 text-[#e11d48] shadow-sm"
                   : "border-[#E2E8F0] bg-white text-ink hover:border-rose-300 hover:bg-rose-50/70",
               )}
             >
               <ZigmaaAiMascot size="sm" />
-              <span className="hidden sm:inline">Zigmaa AI</span>
+              <span>Zigmaa AI</span>
             </Link>
             {planBadge && (
               <Link
                 href="/dashboard/plans"
                 className={cn(
-                  "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors sm:px-3 sm:text-xs",
+                  "inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-1 text-[10px] font-semibold transition-colors sm:gap-1.5 sm:px-3 sm:text-xs",
                   planBadge.urgent
                     ? "border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
                     : "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100",
@@ -196,6 +196,25 @@ export function AppShell({ children }: { children: ReactNode }) {
             Stop
           </button>
         </div>
+      )}
+
+      {/* Mobile Floating Zigmaa AI Mascot with "How can I help you?" bubble */}
+      {!showLockScreen && pathname !== "/dashboard/ai" && (
+        <Link
+          href="/dashboard/ai"
+          className={cn(
+            "fixed right-3 z-40 flex items-center gap-2 sm:hidden",
+            syncSnap.watching ? "bottom-20" : "bottom-4",
+          )}
+          aria-label="Open Zigmaa AI Assistant"
+        >
+          <span className="rounded-full border border-rose-200 bg-white/95 px-3 py-1.5 text-[11px] font-semibold text-ink shadow-md backdrop-blur-sm">
+            How can I help you?
+          </span>
+          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white shadow-lg ring-2 ring-rose-200">
+            <ZigmaaAiMascot size="sm" className="h-8 w-8 rounded-full" />
+          </span>
+        </Link>
       )}
     </div>
   );

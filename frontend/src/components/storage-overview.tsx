@@ -63,7 +63,7 @@ export function StorageOverview({ initialData, className, compact = false }: Sto
   return (
     <div
       className={cn(
-        "dashboard-card p-5 transition-shadow hover:shadow-md",
+        "dashboard-card p-3.5 sm:p-5 transition-shadow hover:shadow-md",
         className
       )}
     >
@@ -92,10 +92,10 @@ export function StorageOverview({ initialData, className, compact = false }: Sto
       </div>
 
       {/* Main Content Layout with REAL Cloudflare R2 metrics */}
-      <div className="flex flex-col sm:flex-row items-center sm:items-center justify-between gap-5 pt-4">
+      <div className="flex flex-row items-center justify-between gap-4 sm:gap-5 pt-3.5 sm:pt-4">
         {/* Left: Circular Donut Gauge */}
         <div className="relative flex shrink-0 items-center justify-center">
-          <svg width={size} height={size} className="-rotate-90 transform">
+          <svg viewBox={`0 0 ${size} ${size}`} className="h-24 w-24 sm:h-[124px] sm:w-[124px] -rotate-90 transform">
             {/* Background Track */}
             <circle
               cx={size / 2}

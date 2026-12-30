@@ -43,17 +43,6 @@ interface ChatSession {
   updatedAt: number;
 }
 
-interface SpeechRecLike {
-  lang: string;
-  interimResults: boolean;
-  continuous: boolean;
-  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onerror: (() => void) | null;
-  onend: (() => void) | null;
-  start(): void;
-  stop(): void;
-}
-
 const STORAGE_KEY = "zigmaa_ai_chats_v1";
 
 const STARTER_PROMPTS = [
@@ -118,11 +107,14 @@ export default function ZigmaaAiPage() {
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
+  const [voiceError, setVoiceError] = useState("");
   const [speakReplies, setSpeakReplies] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const speechRef = useRef<SpeechRecLike | null>(null);
+  const mediaRecRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const streamRef = useRef<MediaStream | null>(null);
 
   useEffect(() => {
     try {
@@ -136,7 +128,10 @@ export default function ZigmaaAiPage() {
     } catch {}
     return () => {
       try {
-        speechRef.current?.stop();
+        if (mediaRecRef.current && mediaRecRef.current.state !== "inactive") {
+          mediaRecRef.current.stop();
+        }
+        streamRef.current?.getTracks().forEach((t) => t.stop());
         window.speechSynthesis?.cancel();
       } catch {}
     };
@@ -189,39 +184,80 @@ export default function ZigmaaAiPage() {
     } catch {}
   }
 
-  function toggleVoice() {
+  async function toggleVoice() {
+    setVoiceError("");
     if (listening) {
-      speechRef.current?.stop();
-      setListening(false);
-      return;
-    }
-    const win = window as unknown as {
-      SpeechRecognition?: new () => SpeechRecLike;
-      webkitSpeechRecognition?: new () => SpeechRecLike;
-    };
-    const Rec = win.SpeechRecognition || win.webkitSpeechRecognition;
-    if (!Rec) {
-      alert("Voice input is supported in Chrome or Edge browser.");
-      return;
-    }
-    const rec = new Rec();
-    rec.lang = "en-IN";
-    rec.interimResults = false;
-    rec.continuous = false;
-    rec.onresult = (e) => {
-      const transcript = Array.from(e.results)
-        .map((r) => r[0]?.transcript || "")
-        .join(" ")
-        .trim();
-      if (transcript) {
-        setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+      try {
+        mediaRecRef.current?.stop();
+      } catch {
+        setListening(false);
       }
-    };
-    rec.onerror = () => setListening(false);
-    rec.onend = () => setListening(false);
-    speechRef.current = rec;
-    setListening(true);
-    rec.start();
+      return;
+    }
+
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setVoiceError("Microphone recording is not supported in this browser.");
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      const mimeType = MediaRecorder.isTypeSupported("audio/webm")
+        ? "audio/webm"
+        : MediaRecorder.isTypeSupported("audio/mp4")
+        ? "audio/mp4"
+        : "";
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      audioChunksRef.current = [];
+
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) audioChunksRef.current.push(e.data);
+      };
+
+      recorder.onstop = async () => {
+        setListening(false);
+        stream.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+        const chunks = audioChunksRef.current;
+        audioChunksRef.current = [];
+        if (!chunks.length) return;
+
+        const blobType = recorder.mimeType || mimeType || "audio/webm";
+        const blob = new Blob(chunks, { type: blobType });
+        if (blob.size < 400) {
+          setVoiceError("Recording was too short. Tap mic, speak, then tap mic again to send.");
+          return;
+        }
+        const dataUrl = await new Promise<string>((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ""));
+          reader.onerror = () => resolve("");
+          reader.readAsDataURL(blob);
+        });
+        const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : "";
+        if (!base64) {
+          setVoiceError("Could not process recorded audio.");
+          return;
+        }
+        void sendVoiceMessage({
+          name: "voice-message.webm",
+          mimeType: blobType.split(";")[0],
+          dataBase64: base64,
+        });
+      };
+
+      mediaRecRef.current = recorder;
+      recorder.start();
+      setListening(true);
+    } catch {
+      setListening(false);
+      setVoiceError("Microphone permission denied or unavailable. Please allow mic access in browser settings.");
+    }
+  }
+
+  async function sendVoiceMessage(audioAtt: ChatAttachment) {
+    await sendMessage("🎤 Voice message", [audioAtt]);
   }
 
   async function handleFiles(files: FileList | File[]) {
@@ -236,9 +272,9 @@ export default function ZigmaaAiPage() {
     }
   }
 
-  async function sendMessage(textOverride?: string) {
+  async function sendMessage(textOverride?: string, extraAttachments?: ChatAttachment[]) {
     const trimmed = (textOverride ?? input).trim();
-    const currentAttachments = textOverride ? [] : attachments;
+    const currentAttachments = extraAttachments ?? (textOverride ? [] : attachments);
     if ((!trimmed && currentAttachments.length === 0) || busy) return;
 
     const userMsg: ChatMessage = {
@@ -385,7 +421,7 @@ export default function ZigmaaAiPage() {
           }}
           placeholder={
             listening
-              ? "Listening... speak now"
+              ? "Listening... tap mic again to send"
               : hero
               ? "Ask Zigmaa AI, paste a screenshot, or give a task..."
               : "Message Zigmaa AI..."
@@ -397,7 +433,7 @@ export default function ZigmaaAiPage() {
 
         <button
           type="button"
-          onClick={toggleVoice}
+          onClick={() => void toggleVoice()}
           disabled={busy}
           className={cn(
             "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors",
@@ -570,6 +606,10 @@ export default function ZigmaaAiPage() {
 
             {renderComposer(true)}
 
+            {voiceError && (
+              <p className="mt-2 text-center text-xs font-medium text-[#e11d48]">{voiceError}</p>
+            )}
+
             <div className="mt-4 flex max-w-2xl flex-wrap items-center justify-center gap-2">
               {STARTER_PROMPTS.map((q) => (
                 <button
@@ -640,6 +680,9 @@ export default function ZigmaaAiPage() {
 
             <div className="border-t border-[#E2E8F0] bg-white px-4 py-3 sm:px-8">
               {renderComposer(false)}
+              {voiceError && (
+                <p className="mt-1.5 text-center text-xs font-medium text-[#e11d48]">{voiceError}</p>
+              )}
             </div>
           </>
         )}

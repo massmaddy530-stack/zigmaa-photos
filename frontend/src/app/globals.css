@@ -62,6 +62,8 @@ html,
 body {
   background: var(--color-canvas);
   color: var(--color-ink);
+  overflow-x: hidden;
+  max-width: 100%;
 }
 
 body {

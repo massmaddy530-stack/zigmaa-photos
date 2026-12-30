@@ -31,14 +31,14 @@ export default function DashboardPage() {
   const loading = overview.loading && !o;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-5 sm:space-y-8">
       {/* Overview Stat Cards */}
       <section aria-label="Studio Overview">
-        <div className="mb-4">
-          <h1 className="font-display text-2xl font-medium leading-tight text-ink sm:text-3xl">
+        <div className="mb-3 sm:mb-4">
+          <h1 className="font-display text-xl font-medium leading-tight text-ink sm:text-3xl">
             Overview
           </h1>
-          <p className="mt-1 text-sm text-muted">
+          <p className="mt-0.5 text-xs text-muted sm:mt-1 sm:text-sm">
             Live statistics and event management at a glance.
           </p>
         </div>
@@ -48,7 +48,7 @@ export default function DashboardPage() {
             <ErrorState error={overview.error} onRetry={overview.reload} />
           </Card>
         ) : (
-          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
             <StatCard
               label="Events"
               loading={loading}
